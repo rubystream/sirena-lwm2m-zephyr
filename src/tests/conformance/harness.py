@@ -87,7 +87,7 @@ def prepare_directories():
 def west(arguments):
     command = ["runuser", "-u", BUILD_USER, "--", "env", "PATH=" + os.environ["PATH"],
                "HOME=/home/" + BUILD_USER, "CCACHE_DIR=" + CCACHE_DIR, "west"] + arguments
-    return subprocess.run(command, cwd=WEST_DIR, check=True)
+    return subprocess.run(command, cwd=WEST_DIR, check=True, timeout=580)
 
 
 def ensure_workspace():
