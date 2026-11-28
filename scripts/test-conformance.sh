@@ -27,7 +27,7 @@ run_tier() {
     echo "conformance: the $label tier starts"
     remove_services "$server" "$client"
     docker compose --profile "$PROFILE" up --detach "$server"
-    docker compose --profile "$PROFILE" run --rm "$client" || status=$?
+    timeout --foreground 600 docker compose --profile "$PROFILE" run --rm "$client" || status=$?
     remove_services "$server" "$client"
 
     if [ "$status" -ne 0 ]; then
