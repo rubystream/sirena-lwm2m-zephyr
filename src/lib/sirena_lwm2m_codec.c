@@ -3,6 +3,7 @@
 #include <zephyr/sys/util.h>
 #include <string.h>
 #include <errno.h>
+#include <math.h>
 #include <stdio.h>
 #include <inttypes.h>
 #include <stdlib.h>
@@ -79,6 +80,28 @@ bool sirena_lwm2m_codec_can_encode(uint16_t content_format, enum sirena_lwm2m_va
     }
 
     return encodable_type(type);
+}
+
+int sirena_lwm2m_codec_parse_double(const char *text, char **end, double *value)
+{
+    char *parsed = NULL;
+
+    if (text == NULL || value == NULL) {
+        return -EINVAL;
+    }
+
+    errno = 0;
+    *value = strtod(text, &parsed);
+
+    if (parsed == text || errno == ERANGE || !isfinite(*value)) {
+        return -EINVAL;
+    }
+
+    if (end != NULL) {
+        *end = parsed;
+    }
+
+    return 0;
 }
 
 bool sirena_lwm2m_content_format_supported(uint16_t format)
@@ -1295,8 +1318,7 @@ static int decode_json_value(const char *buf, size_t len,
         if (avail == 0U || avail > (sizeof(tmp) - 1U)) return -EINVAL;
         memcpy(tmp, buf + pos, avail);
         tmp[avail] = '\0';
-        val = strtod(tmp, &endptr);
-        if (endptr == tmp) return -EINVAL;
+        if (sirena_lwm2m_codec_parse_double(tmp, &endptr, &val) != 0) return -EINVAL;
         pos += (size_t)(endptr - tmp);
         v->data.floating_point = val;
         break;
@@ -1538,8 +1560,8 @@ static int decode_senml_json(const char *buf, size_t len,
         if (tlen == 0U || tlen + 1U > sizeof(tmp)) return -EINVAL;
         memcpy(tmp, buf + tpos, tlen);
         tmp[tlen] = '\0';
-        val = strtod(tmp, &endptr);
-        if (endptr == tmp || (size_t)(endptr - tmp) != tlen) return -EINVAL;
+        if (sirena_lwm2m_codec_parse_double(tmp, &endptr, &val) != 0 ||
+            (size_t)(endptr - tmp) != tlen) return -EINVAL;
         v->data.floating_point = val;
         break;
     }
@@ -1721,8 +1743,8 @@ static int decode_senml_etch_json(const char *buf, size_t len,
         if (tlen == 0U || tlen + 1U > sizeof(tmp)) return -EINVAL;
         memcpy(tmp, buf + tstart, tlen);
         tmp[tlen] = '\0';
-        val = strtod(tmp, &endptr);
-        if (endptr == tmp || (size_t)(endptr - tmp) != tlen) return -EINVAL;
+        if (sirena_lwm2m_codec_parse_double(tmp, &endptr, &val) != 0 ||
+            (size_t)(endptr - tmp) != tlen) return -EINVAL;
         v->data.floating_point = val;
         break;
     }

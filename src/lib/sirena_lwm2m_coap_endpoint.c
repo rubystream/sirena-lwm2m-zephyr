@@ -1,5 +1,6 @@
 #include "sirena_lwm2m_coap_endpoint.h"
 #include <sirena/lwm2m/protocol.h>
+#include <sirena/lwm2m/codec.h>
 #include <zephyr/kernel.h>
 #include <sirena/lwm2m/object_registry.h>
 #include <zephyr/net/coap.h>
@@ -501,11 +502,8 @@ static void endpoint_handle_request(struct coap_packet *packet, const struct net
                                (value[1] == 'x' || value[1] == 'X')) {
                         attr_rc = -EINVAL;
                     } else {
-                        errno = 0;
-                        parsed = strtod(value, &endptr);
-
-                        if (endptr == value || *endptr != '\0' || errno == ERANGE ||
-                            !isfinite(parsed)) {
+                        if (sirena_lwm2m_codec_parse_double(value, &endptr, &parsed) != 0 ||
+                            endptr == value || *endptr != '\0') {
                             attr_rc = -EINVAL;
                         } else {
                             if (strcmp(key, "gt") == 0) {
