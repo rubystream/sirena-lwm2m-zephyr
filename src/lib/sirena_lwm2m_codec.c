@@ -2381,7 +2381,7 @@ static int senml_json_record(const char *buf, size_t len, size_t *pos, const cha
         memcpy(records[*parsed].path + base_length, name, name_length + 1U);
     }
 
-    if (value_length >= sizeof(records[*parsed].value)) {
+    if (value_length >= SIRENA_LWM2M_COMPOSITE_VALUE_MAX) {
         return -ENOSPC;
     }
 
