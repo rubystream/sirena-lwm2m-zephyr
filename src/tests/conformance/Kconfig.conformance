@@ -40,8 +40,8 @@ config SIRENA_LWM2M_CONFORMANCE_WRITE_VALUE
 
 config SIRENA_LWM2M_CONFORMANCE_REGISTRATION_TIMEOUT_MS
 	int "Time the harness waits for the registration in milliseconds"
-	default 30000
-	range 1000 300000
+	default 120000
+	range 1000 120000
 	help
 	  The harness retries the registration until the server accepts it.
 	  The TAP device only carries traffic once the harness has given its
@@ -55,7 +55,7 @@ config SIRENA_LWM2M_CONFORMANCE_TELEMETRY_INTERVAL_MS
 config SIRENA_LWM2M_CONFORMANCE_COMMAND_TIMEOUT_MS
 	int "Time the harness waits for the command of the server in milliseconds"
 	default 60000
-	range 1000 600000
+	range 1000 120000
 	help
 	  The harness publishes telemetry and waits for the server to observe
 	  it, to write a resource and to execute a resource.
