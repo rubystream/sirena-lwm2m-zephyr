@@ -375,11 +375,8 @@ static int mqtt_parse_attribute_pair(const char *key, size_t key_length, const c
             return -EINVAL;
         }
 
-        errno = 0;
-        parsed = strtod(value_buffer, &endptr);
-
-        if (endptr == value_buffer || *endptr != '\0' || errno == ERANGE ||
-            !isfinite(parsed)) {
+        if (sirena_lwm2m_codec_parse_double(value_buffer, &endptr, &parsed) != 0 ||
+            endptr == value_buffer || *endptr != '\0') {
             return -EINVAL;
         }
 

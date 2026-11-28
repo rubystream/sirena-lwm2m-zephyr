@@ -515,7 +515,7 @@ static int protocol_value_from_text(enum sirena_lwm2m_value_type type, const cha
         return 0;
     }
     case SIRENA_LWM2M_VALUE_FLOAT: {
-        char buffer[64];
+        char buffer[SIRENA_LWM2M_COMPOSITE_VALUE_MAX];
         char *end = NULL;
         double number;
 
@@ -524,8 +524,8 @@ static int protocol_value_from_text(enum sirena_lwm2m_value_type type, const cha
         }
         memcpy(buffer, text, length);
         buffer[length] = '\0';
-        number = strtod(buffer, &end);
-        if (end == buffer || *end != '\0') {
+        if (sirena_lwm2m_codec_parse_double(buffer, &end, &number) != 0 ||
+            end == buffer || *end != '\0') {
             return -EINVAL;
         }
         value->data.floating_point = number;
