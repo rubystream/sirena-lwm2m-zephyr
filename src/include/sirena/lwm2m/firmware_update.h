@@ -27,8 +27,6 @@
 
 /**
  * Firmware Update State values (resource 3, read only).
- * UPDATING belongs to the installation flow, which arrives with the outcome
- * reporting; the module asks the application to install and does not track it.
  */
 enum sirena_lwm2m_firmware_update_state {
     SIRENA_LWM2M_FIRMWARE_UPDATE_STATE_IDLE = 0,
@@ -77,7 +75,11 @@ enum sirena_lwm2m_firmware_update_delivery_method {
  *        application must copy what it needs).
  * complete: fires when the package has been received in full.
  * install: fires when the server executes the Update resource and asks the
- *          application to install.
+ *          application to install the package named name with version version.
+ *          It returns 0 when the application accepts the installation and a
+ *          non-zero value when it refuses it. A refusal is reported the same
+ *          way as a failed installation: the Update Result resource reads 8
+ *          and the State returns to idle.
  * fail: fires whenever a transfer is aborted (size cap exceeded, truncated or
  *       otherwise broken transfer). Its result argument reports the cause:
  *       SIRENA_LWM2M_FIRMWARE_UPDATE_RESULT_NOT_ENOUGH_SPACE for a size cap
@@ -93,7 +95,7 @@ struct sirena_lwm2m_firmware_update_callbacks {
     void (*begin)(size_t total_size, void *user_data);
     void (*chunk)(const void *data, size_t length, void *user_data);
     void (*complete)(void *user_data);
-    void (*install)(void *user_data);
+    int (*install)(const char *name, const char *version, void *user_data);
     void (*fail)(enum sirena_lwm2m_firmware_update_result result, void *user_data);
 };
 
@@ -117,7 +119,9 @@ int sirena_lwm2m_firmware_update_set_package_info(const char *name, const char *
 
 /**
  * The application reports the outcome; the module records it in the Update Result
- * resource. The module does not call the application back: there is no echo.
+ * resource and returns the state to idle. A report that arrives while no
+ * installation is running (the state is not UPDATING) is refused and returns
+ * -EINVAL.
  */
 int sirena_lwm2m_firmware_update_report_result(enum sirena_lwm2m_firmware_update_result result);
 

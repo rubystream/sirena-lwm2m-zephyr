@@ -278,9 +278,22 @@ static int execute_update(uint16_t object_id, uint16_t instance_id, uint16_t res
     (void)resource_id;
     (void)args;
     (void)args_length;
+    (void)user_data;
+
+    if (firmware_state != SIRENA_LWM2M_FIRMWARE_UPDATE_STATE_DOWNLOADED) {
+        return -ENOTSUP;
+    }
+
+    firmware_state = SIRENA_LWM2M_FIRMWARE_UPDATE_STATE_UPDATING;
 
     if (callbacks != NULL && callbacks->install != NULL) {
-        callbacks->install(callback_user_data);
+        int rc;
+
+        rc = callbacks->install(package.name, package.version, callback_user_data);
+        if (rc != 0) {
+            firmware_state = SIRENA_LWM2M_FIRMWARE_UPDATE_STATE_IDLE;
+            firmware_result = SIRENA_LWM2M_FIRMWARE_UPDATE_RESULT_NOT_SUPPORTED;
+        }
     }
     return 0;
 }
@@ -418,6 +431,11 @@ int sirena_lwm2m_firmware_update_set_package_info(const char *name, const char *
 
 int sirena_lwm2m_firmware_update_report_result(enum sirena_lwm2m_firmware_update_result result)
 {
+    if (firmware_state != SIRENA_LWM2M_FIRMWARE_UPDATE_STATE_UPDATING) {
+        return -EINVAL;
+    }
+
     firmware_result = result;
+    firmware_state = SIRENA_LWM2M_FIRMWARE_UPDATE_STATE_IDLE;
     return 0;
 }
