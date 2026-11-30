@@ -57,9 +57,26 @@ static struct sirena_lwm2m_coap_observer observers[CONFIG_SIRENA_LWM2M_MAX_OBSER
 #if IS_ENABLED(CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL)
 static bool firmware_transfer_active;
 static uint32_t firmware_expected_block;
-static size_t firmware_received_bytes;
-static size_t firmware_total_size;
 #endif
+static void endpoint_firmware_transfer_reset(void)
+{
+#if IS_ENABLED(CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL)
+    firmware_transfer_active = false;
+    firmware_expected_block = 0U;
+#endif
+}
+
+static uint8_t endpoint_firmware_transfer_error_code(int rc)
+{
+    if (rc == -ENOSPC) {
+        return COAP_RESPONSE_CODE_REQUEST_TOO_LARGE;
+    }
+    if (rc == -EBUSY || rc == -EINVAL) {
+        return COAP_RESPONSE_CODE_BAD_REQUEST;
+    }
+    return COAP_RESPONSE_CODE_INTERNAL_ERROR;
+}
+
 static uint8_t receive_buffer[CONFIG_SIRENA_LWM2M_COAP_MESSAGE_MAX];
 static uint8_t send_buffer[CONFIG_SIRENA_LWM2M_COAP_MESSAGE_MAX];
 static uint8_t response_payload[CONFIG_SIRENA_LWM2M_PROTOCOL_PAYLOAD_MAX];
@@ -711,16 +728,14 @@ static void endpoint_handle_request(struct coap_packet *packet, const struct net
 
             rc = sirena_lwm2m_firmware_update_transfer_start(total_size);
             if (rc != 0) {
+                endpoint_firmware_transfer_reset();
                 (void)endpoint_send_message(response_type, response_message_id, token_length, token,
-                                            (rc == -ENOSPC) ? COAP_RESPONSE_CODE_REQUEST_TOO_LARGE :
-                                            COAP_RESPONSE_CODE_INTERNAL_ERROR,
+                                            endpoint_firmware_transfer_error_code(rc),
                                             false, 0U, -1, NULL, 0U, peer, peer_length);
                 return;
             }
             firmware_transfer_active = true;
             firmware_expected_block = 0U;
-            firmware_received_bytes = 0U;
-            firmware_total_size = total_size;
         } else if (block1_num != firmware_expected_block) {
             (void)endpoint_send_message(response_type, response_message_id, token_length, token,
                                         COAP_RESPONSE_CODE_BAD_REQUEST, false, 0U, -1, NULL, 0U,
@@ -730,19 +745,14 @@ static void endpoint_handle_request(struct coap_packet *packet, const struct net
 
         rc = sirena_lwm2m_firmware_update_transfer_block(payload, payload_length);
         if (rc != 0) {
-            firmware_transfer_active = false;
-            firmware_expected_block = 0U;
-            firmware_received_bytes = 0U;
-            firmware_total_size = 0U;
+            endpoint_firmware_transfer_reset();
             (void)endpoint_send_message(response_type, response_message_id, token_length, token,
-                                        (rc == -ENOSPC) ? COAP_RESPONSE_CODE_REQUEST_TOO_LARGE :
-                                        COAP_RESPONSE_CODE_INTERNAL_ERROR,
+                                        endpoint_firmware_transfer_error_code(rc),
                                         false, 0U, -1, NULL, 0U, peer, peer_length);
             return;
         }
 
         firmware_expected_block = block1_num + 1U;
-        firmware_received_bytes += payload_length;
 
         if (block1_more) {
             endpoint_send_block_response(response_type, response_message_id, token_length, token,
@@ -750,17 +760,12 @@ static void endpoint_handle_request(struct coap_packet *packet, const struct net
             return;
         }
 
-        if (firmware_total_size > 0U && firmware_received_bytes != firmware_total_size) {
+        rc = sirena_lwm2m_firmware_update_transfer_end();
+        if (rc != 0) {
+            endpoint_firmware_transfer_reset();
             (void)endpoint_send_message(response_type, response_message_id, token_length, token,
-                                        COAP_RESPONSE_CODE_BAD_REQUEST, false, 0U, -1, NULL, 0U, peer,
-                                        peer_length);
-            return;
-        }
-
-        if (sirena_lwm2m_firmware_update_transfer_end() != 0) {
-            (void)endpoint_send_message(response_type, response_message_id, token_length, token,
-                                        COAP_RESPONSE_CODE_INTERNAL_ERROR, false, 0U, -1, NULL, 0U,
-                                        peer, peer_length);
+                                        endpoint_firmware_transfer_error_code(rc),
+                                        false, 0U, -1, NULL, 0U, peer, peer_length);
             return;
         }
         firmware_transfer_active = false;
@@ -852,10 +857,7 @@ int sirena_lwm2m_coap_endpoint_start(int socket)
     memset(observers, 0, sizeof(observers));
     memset(&exchange, 0, sizeof(exchange));
 #if IS_ENABLED(CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL)
-    firmware_transfer_active = false;
-    firmware_expected_block = 0U;
-    firmware_received_bytes = 0U;
-    firmware_total_size = 0U;
+    endpoint_firmware_transfer_reset();
 #endif
 
     return 0;
@@ -867,10 +869,7 @@ void sirena_lwm2m_coap_endpoint_stop(void)
     memset(observers, 0, sizeof(observers));
     memset(&exchange, 0, sizeof(exchange));
 #if IS_ENABLED(CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL)
-    firmware_transfer_active = false;
-    firmware_expected_block = 0U;
-    firmware_received_bytes = 0U;
-    firmware_total_size = 0U;
+    endpoint_firmware_transfer_reset();
 #endif
 }
 
