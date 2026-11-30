@@ -24,9 +24,9 @@ again after `sirena_lwm2m_registry_init()` succeeds without duplicating resource
 
 `sirena_lwm2m_object_enabled()` returns `true` for object ids 0, 1 and 3 and,
 when `CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL` is enabled, for
-object id 5. `false` is returned for every other id. The Firmware Update
-object is documented in `docs/ota.md` if present; see the firmware update
-module public header `src/include/sirena/lwm2m/firmware_update.h`.
+object id 5. `false` is returned for every other id. The Firmware Update object is documented in its public header
+`src/include/sirena/lwm2m/firmware_update.h` and gated by
+`CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL`.
 
 ## Resource sets
 
