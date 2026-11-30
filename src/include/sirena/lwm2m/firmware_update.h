@@ -86,6 +86,7 @@ struct sirena_lwm2m_firmware_update_callbacks {
     void (*chunk)(const void *data, size_t length, void *user_data);
     void (*complete)(void *user_data);
     void (*install)(void *user_data);
+    void (*fail)(enum sirena_lwm2m_firmware_update_result result, void *user_data);
 };
 
 /**

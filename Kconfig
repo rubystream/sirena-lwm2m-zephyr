@@ -178,6 +178,16 @@ config SIRENA_LWM2M_FIRMWARE_PACKAGE_VERSION_MAX
 	  application supplies. The limit stays within the protocol value
 	  limit, because the server reads the resource back over the wire.
 
+config SIRENA_LWM2M_FIRMWARE_PACKAGE_MAX
+	int "Maximum total size of one Firmware Update package transfer"
+	default 256
+	range 1 65536
+	depends on SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL
+	help
+	  Bounds the total number of bytes the client accepts in one
+	  firmware package transfer. A transfer whose announced size or
+	  whose running total crosses this limit is aborted, the state
+	  returns to idle and the result is set to not enough space.
 config SIRENA_LWM2M_ENGINE_QUEUE_SIZE
 	int "Maximum number of queued engine requests"
 	default 8
