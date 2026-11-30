@@ -243,19 +243,24 @@ The Sirena tier also proves the firmware update flow against the Sirena server:
    `/5/0/0`.
 3. **Downloading state.** The server observes `/5/0/3` and receives the
    notification with the downloading state `1` while the transfer runs.
-4. **Downloaded state.** The server receives the following notification with the
-   downloaded state `2`. Every notification and every read carries its LwM2M
-   type, so an undecodable value fails the run instead of being ignored.
-5. **Result after download.** The server reads the state and the update result
-   resources back and gets the downloaded state `2` and the idle result `0`.
-6. **Install.** The server executes the Update resource `/5/0/2`; the client
-   installs the package, reports the outcome and the state returns to idle `0`,
-   which the server reads back.
+4. **Downloaded state and result.** The server reads the state and the update
+   result resources back and gets the downloaded state `2` and the result `0`.
+   Every notification and every read carries its LwM2M type, so an undecodable
+   value fails the run instead of being ignored.
+5. **Install.** The server executes the Update resource `/5/0/2`; the client
+   installs the package and reports the outcome.
+6. **Updating state.** The server receives the notification with the updating
+   state `3`, which proves that the client took the installation.
+7. **Result of the installation.** The server reads the update result and the
+   state back and gets the result of the installation and the idle state `0`.
 
-The client records the states it passes through during the transfer, receives
-the package into a bounded buffer, validates it and supplies the package name
-and version it stored. It never reboots on its own: the reboot stays the
-decision of the server through the Device 4 Reboot resource. The Sirena tier
+The client receives the package into a bounded buffer, validates it and
+supplies the package name and version it stored. It publishes the state it
+passes through as a notification of the state resource, from the thread that
+handles the request, so that the server sees the transition while it runs.
+
+The client never reboots on its own: the reboot stays the decision of the
+server through the Device 4 Reboot resource. The Sirena tier
 advertises the Firmware Update object (5), so its registration carries the
 objects `1`, `3` and `5`; the Leshan tier is untouched and still carries only
 `1` and `3`.
