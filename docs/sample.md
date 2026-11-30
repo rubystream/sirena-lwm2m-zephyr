@@ -57,6 +57,14 @@ the mandatory objects 0, 1 and 3 only, so an application cannot register an
 object of its own yet. A real application replaces the simulated battery
 level with the value of its own sensor, on a resource it owns.
 
+The sample also enables the Firmware Update object (5) and implements its
+application contract: it receives the package through the `chunk` callback,
+keeps the bytes in a bounded buffer, validates them when the server executes
+the Update resource, supplies the package name and version with
+`sirena_lwm2m_firmware_update_set_package_info()`, and reports the outcome
+with `sirena_lwm2m_firmware_update_report_result()`. The sample never reboots;
+it only prints what it would do.
+
 The flow lives in `sample_flow.c` and not in `main.c`, so that the test suite
 runs the very same code the application runs. `main.c` only reads the
 configuration and calls the flow.
@@ -142,6 +150,7 @@ another server without a change of the sources. The symbols live in the
 | `CONFIG_SIRENA_LWM2M_SAMPLE_SERIAL_NUMBER` | The serial number of the Device object. | `sirena-sample-0001` |
 | `CONFIG_SIRENA_LWM2M_SAMPLE_FIRMWARE_VERSION` | The firmware version of the Device object. | `1.0.0` |
 | `CONFIG_SIRENA_LWM2M_SAMPLE_RUN_SECONDS` | The lifetime of the sample run in seconds. | 10 |
+| `CONFIG_SIRENA_LWM2M_SAMPLE_FIRMWARE_PACKAGE_SIZE` | The size of the bounded buffer the sample uses to keep the firmware package it receives. | 64 |
 | `CONFIG_SIRENA_LWM2M_SAMPLE_TELEMETRY_INTERVAL_MS` | The interval between the telemetry reports in milliseconds. | 1000 |
 
 A build that points the sample at another server overrides the symbols in its
@@ -216,6 +225,7 @@ copy of it.
 | The peer receives the initial value again after the command | The handler acts on the command and changes the value the sample publishes. |
 | The peer reads the four identity resources and receives the manufacturer, the model number, the serial number and the firmware version of the sample | The identity the sample sets with the typed setters reaches the server. |
 | The peer writes `/1/0/1` and reads the new value back | A remote write reaches the client and the value is stored. |
+| The peer writes `/5/0/0` with a package, reads `/5/0/3` and receives the downloaded state, executes `/5/0/2`, and reads `/5/0/3` and `/5/0/5` back | The sample receives the firmware package, validates it and reports a successful outcome to the server. |
 | The peer receives the deregistration and the sample thread ends on its own | The sample shuts down cleanly and within its bounded lifetime. |
 
 ## The other suites

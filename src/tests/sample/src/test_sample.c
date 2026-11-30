@@ -7,6 +7,7 @@
 #include <zephyr/sys/util.h>
 #include <sirena/lwm2m/codec.h>
 #include <sirena/lwm2m/objects.h>
+#include <sirena/lwm2m/firmware_update.h>
 #include "sample_flow.h"
 #include <errno.h>
 #include <stdio.h>
@@ -472,6 +473,50 @@ ZTEST(sirena_lwm2m_sample, test_the_sample_registers_publishes_telemetry_and_han
 	peer_assert_read("/3/0/1", sample_config.model_number);
 	peer_assert_read("/3/0/2", sample_config.serial_number);
 	peer_assert_read("/3/0/3", sample_config.firmware_version);
+
+	{
+		static uint8_t firmware_payload[32];
+		int64_t firmware_state = 0;
+		int64_t firmware_result = 0;
+
+		memset(firmware_payload, 0x5A, sizeof(firmware_payload));
+
+		rc = peer_request(COAP_METHOD_PUT, "/5/0/0", SIRENA_LWM2M_CF_OPAQUE, firmware_payload,
+				  sizeof(firmware_payload), -1);
+		zassert_equal(rc, 0, "the firmware package write failed: %d", rc);
+		zassert_equal(peer_capture.code, COAP_RESPONSE_CODE_CHANGED,
+			      "unexpected firmware write response code");
+
+		rc = peer_request(COAP_METHOD_GET, "/5/0/3", 0U, NULL, 0U, -1);
+		zassert_equal(rc, 0, "the firmware state read failed: %d", rc);
+		zassert_equal(peer_capture.code, COAP_RESPONSE_CODE_CONTENT,
+			      "unexpected firmware state response code");
+		firmware_state = peer_decode_integer();
+		zassert_equal(firmware_state, SIRENA_LWM2M_FIRMWARE_UPDATE_STATE_DOWNLOADED,
+			      "the firmware state must be downloaded");
+
+		rc = peer_request(COAP_METHOD_POST, "/5/0/2", 0U, NULL, 0U, -1);
+		zassert_equal(rc, 0, "the firmware update execute failed: %d", rc);
+		zassert_equal(peer_capture.code, COAP_RESPONSE_CODE_CHANGED,
+			      "unexpected firmware update response code");
+
+		rc = peer_request(COAP_METHOD_GET, "/5/0/3", 0U, NULL, 0U, -1);
+		zassert_equal(rc, 0, "the firmware state read failed: %d", rc);
+		zassert_equal(peer_capture.code, COAP_RESPONSE_CODE_CONTENT,
+			      "unexpected firmware state response code");
+		firmware_state = peer_decode_integer();
+		zassert_equal(firmware_state, SIRENA_LWM2M_FIRMWARE_UPDATE_STATE_IDLE,
+			      "the firmware state must return to idle");
+
+		rc = peer_request(COAP_METHOD_GET, "/5/0/5", 0U, NULL, 0U, -1);
+		zassert_equal(rc, 0, "the firmware result read failed: %d", rc);
+		zassert_equal(peer_capture.code, COAP_RESPONSE_CODE_CONTENT,
+			      "unexpected firmware result response code");
+		firmware_result = peer_decode_integer();
+		zassert_equal(firmware_result, SIRENA_LWM2M_FIRMWARE_UPDATE_RESULT_NONE,
+			      "the firmware result must report success");
+	}
+
 
 	payload_length = peer_encode_integer(PEER_SERVER_OBJECT_ID, PEER_SERVER_LIFETIME_RESOURCE,
 					     PEER_LIFETIME_UPDATED, payload, sizeof(payload));

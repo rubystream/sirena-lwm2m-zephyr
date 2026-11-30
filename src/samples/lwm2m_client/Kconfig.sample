@@ -83,6 +83,15 @@ config SIRENA_LWM2M_SAMPLE_RUN_SECONDS
 	  The sample stops after this many seconds, deregisters and exits. It
 	  never runs forever, so that it terminates on its own in a test run.
 
+config SIRENA_LWM2M_SAMPLE_FIRMWARE_PACKAGE_SIZE
+	int "Maximum size of the firmware package the sample keeps"
+	default 64
+	range 1 256
+	help
+	  The size of the bounded buffer the sample uses to keep the
+	  firmware package it receives. The package never reboots the
+	  device; the sample only prints what it would do.
+
 config SIRENA_LWM2M_SAMPLE_TELEMETRY_INTERVAL_MS
 	int "Interval between the telemetry reports of the sample in milliseconds"
 	default 1000
