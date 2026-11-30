@@ -1985,7 +1985,7 @@ int sirena_lwm2m_codec_decode(uint16_t content_format,
 {
     size_t cap;
 
-    if (value_count == NULL || (buffer == NULL && length != 0U)) {
+    if (buffer == NULL || value_count == NULL) {
         return -EINVAL;
     }
     cap = *value_count;

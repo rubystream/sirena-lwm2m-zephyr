@@ -83,7 +83,9 @@ enum sirena_lwm2m_firmware_update_delivery_method {
  *       SIRENA_LWM2M_FIRMWARE_UPDATE_RESULT_NOT_ENOUGH_SPACE for a size cap
  *       violation, SIRENA_LWM2M_FIRMWARE_UPDATE_RESULT_INVALID_PACKAGE for a
  *       truncated transfer. A transfer aborted through fail returns the module
- *       to idle and sets the Update Result resource accordingly.
+ *       to idle and sets the Update Result resource accordingly. The callback
+ *       can fire without a preceding begin, when the transfer is refused
+ *       before it starts.
  *
  * A NULL callback is allowed and simply skipped.
  */
@@ -118,6 +120,14 @@ int sirena_lwm2m_firmware_update_set_package_info(const char *name, const char *
  * resource. The module does not call the application back: there is no echo.
  */
 int sirena_lwm2m_firmware_update_report_result(enum sirena_lwm2m_firmware_update_result result);
+
+/**
+ * Resets the state machine to idle and clears the Update Result resource, so
+ * that an abandoned package cannot be installed later. A transfer that is in
+ * flight is abandoned. The server triggers the reset with an empty write of
+ * the package resource.
+ */
+int sirena_lwm2m_firmware_update_reset(void);
 
 /**
  * Multi-block transfer API driven by the CoAP endpoint. The module never

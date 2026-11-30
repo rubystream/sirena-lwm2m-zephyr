@@ -698,6 +698,19 @@ static void endpoint_handle_request(struct coap_packet *packet, const struct net
 #if IS_ENABLED(CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL)
     if (coap_header_get_code(packet) == COAP_METHOD_PUT &&
         path[0] == SIRENA_LWM2M_FIRMWARE_UPDATE_OBJECT_ID && path[1] == 0U &&
+        path_count >= 3U && path[2] == SIRENA_LWM2M_FIRMWARE_UPDATE_PACKAGE_RESOURCE) {
+        if (payload_length == 0U && block1_raw < 0) {
+            (void)sirena_lwm2m_firmware_update_reset();
+            endpoint_firmware_transfer_reset();
+            (void)endpoint_send_message(response_type, response_message_id, token_length, token,
+                                        COAP_RESPONSE_CODE_CHANGED, false, 0U, -1, NULL, 0U, peer,
+                                        peer_length);
+            return;
+        }
+    }
+
+    if (coap_header_get_code(packet) == COAP_METHOD_PUT &&
+        path[0] == SIRENA_LWM2M_FIRMWARE_UPDATE_OBJECT_ID && path[1] == 0U &&
         path_count >= 3U && path[2] == SIRENA_LWM2M_FIRMWARE_UPDATE_PACKAGE_RESOURCE &&
         block1_raw >= 0) {
         size_t total_size = 0U;

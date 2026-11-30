@@ -2,7 +2,6 @@
 #include <sirena/lwm2m/object_registry.h>
 #include <zephyr/sys/util.h>
 #include <string.h>
-#include <zephyr/sys/printk.h>
 #include <errno.h>
 #include <stdbool.h>
 
@@ -33,9 +32,7 @@ static int package_write(uint16_t object_id, uint16_t instance_id, uint16_t reso
     (void)user_data;
 
     if (length == 0U) {
-        printk("PKG_WRITE empty rc reset\n");
-        firmware_state = SIRENA_LWM2M_FIRMWARE_UPDATE_STATE_IDLE;
-        firmware_result = SIRENA_LWM2M_FIRMWARE_UPDATE_RESULT_NONE;
+        (void)sirena_lwm2m_firmware_update_reset();
         return 0;
     }
 
@@ -68,6 +65,16 @@ static void firmware_transfer_abort(enum sirena_lwm2m_firmware_update_result res
     if (callbacks != NULL && callbacks->fail != NULL) {
         callbacks->fail(result, callback_user_data);
     }
+}
+
+int sirena_lwm2m_firmware_update_reset(void)
+{
+    firmware_state = SIRENA_LWM2M_FIRMWARE_UPDATE_STATE_IDLE;
+    firmware_result = SIRENA_LWM2M_FIRMWARE_UPDATE_RESULT_NONE;
+    firmware_transfer_received_bytes = 0U;
+    firmware_transfer_total_size = 0U;
+    firmware_transfer_in_progress = false;
+    return 0;
 }
 
 int sirena_lwm2m_firmware_update_transfer_start(size_t total_size)
