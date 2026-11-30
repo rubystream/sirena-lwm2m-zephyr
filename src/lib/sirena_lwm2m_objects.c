@@ -1,4 +1,5 @@
 #include <sirena/lwm2m/objects.h>
+#include <sirena/lwm2m/firmware_update.h>
 #include <sirena/lwm2m/engine.h>
 #include <sirena/lwm2m/object_registry.h>
 #include <zephyr/sys/util.h>
@@ -486,6 +487,13 @@ int sirena_lwm2m_objects_init(void)
             return rc;
         }
     }
+
+#if IS_ENABLED(CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE) || IS_ENABLED(CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL)
+    int rc = sirena_lwm2m_firmware_update_init();
+    if (rc != 0) {
+        return rc;
+    }
+#endif
 
     return 0;
 }

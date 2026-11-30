@@ -85,6 +85,20 @@ config SIRENA_LWM2M_OBJECT_DEVICE_OPTIONAL
 	bool "Enable optional Device object (3) resources"
 	default n
 
+config SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE
+	bool "Enable Firmware Update object (5)"
+	default n
+	depends on SIRENA_LWM2M_TRANSPORT_COAP || SIRENA_LWM2M_TRANSPORT_DTLS
+	help
+	  Enables the optional LwM2M Firmware Update object. The client
+	  carries the object and forwards a server-written package to the
+	  application through the firmware update callback contract.
+
+config SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL
+	bool "Enable Firmware Update object (5)"
+	default n
+	depends on SIRENA_LWM2M_TRANSPORT_COAP || SIRENA_LWM2M_TRANSPORT_DTLS
+
 config SIRENA_LWM2M_LWM2M_VERSION
 	string "LwM2M version the client announces in the registration"
 	default "1.2"
@@ -135,6 +149,24 @@ config SIRENA_LWM2M_DEVICE_STRING_MAX
 	int "Maximum length of a device metadata string"
 	default 32
 	range 8 512
+
+config SIRENA_LWM2M_FIRMWARE_PACKAGE_URI_MAX
+	int "Maximum length of the Firmware Update package URI"
+	default 128
+	range 16 512
+	depends on SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE || SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL
+
+config SIRENA_LWM2M_FIRMWARE_PACKAGE_NAME_MAX
+	int "Maximum length of the Firmware Update package name"
+	default 64
+	range 8 512
+	depends on SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE || SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL
+
+config SIRENA_LWM2M_FIRMWARE_PACKAGE_VERSION_MAX
+	int "Maximum length of the Firmware Update package version"
+	default 64
+	range 8 512
+	depends on SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE || SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL
 
 config SIRENA_LWM2M_ENGINE_QUEUE_SIZE
 	int "Maximum number of queued engine requests"
