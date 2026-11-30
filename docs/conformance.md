@@ -232,3 +232,34 @@ It checks the version the client announced, read from the resolved
 configuration of the build, so a file of the tier that names another version
 fails the run instead of weakening the tier. It checks the version the server
 reports, so a server that shows another version fails the run as well.
+
+## Firmware update flow (Sirena tier only)
+
+The Sirena tier also proves the firmware update flow against the Sirena server:
+
+1. **Idle before write.** The server reads the Firmware Update object (5) state
+   resource `/5/0/3` before the write and gets the idle state `0`.
+2. **Package write.** The server writes a small package to the package resource
+   `/5/0/0`.
+3. **Downloading state.** The server observes `/5/0/3` and receives the
+   notification with the downloading state `1` while the transfer runs.
+4. **Downloaded state.** The server receives the following notification with the
+   downloaded state `2`. Every notification and every read carries its LwM2M
+   type, so an undecodable value fails the run instead of being ignored.
+5. **Result after download.** The server reads the state and the update result
+   resources back and gets the downloaded state `2` and the idle result `0`.
+6. **Install.** The server executes the Update resource `/5/0/2`; the client
+   installs the package, reports the outcome and the state returns to idle `0`,
+   which the server reads back.
+
+The client records the states it passes through during the transfer, receives
+the package into a bounded buffer, validates it and supplies the package name
+and version it stored. It never reboots on its own: the reboot stays the
+decision of the server through the Device 4 Reboot resource. The Sirena tier
+advertises the Firmware Update object (5), so its registration carries the
+objects `1`, `3` and `5`; the Leshan tier is untouched and still carries only
+`1` and `3`.
+
+Every step of the scenario carries a deadline of 30 seconds or less; a step
+that does not reach its expected value within its deadline raises
+`HarnessError` and fails the run instead of hanging it.

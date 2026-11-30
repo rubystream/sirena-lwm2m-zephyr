@@ -2,6 +2,9 @@
 #include <zephyr/kernel.h>
 #include <zephyr/sys/printk.h>
 #include <sirena/lwm2m/object_registry.h>
+#if IS_ENABLED(CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL)
+#include <sirena/lwm2m/firmware_update.h>
+#endif
 #include <sirena/lwm2m/objects.h>
 #include <sirena/lwm2m/protocol.h>
 #include <sirena/lwm2m/transport.h>
@@ -75,6 +78,132 @@ static int harness_set_device_string(uint16_t resource_id, const char *value)
 	return sirena_lwm2m_set_string(HARNESS_OBJECT_ID, HARNESS_INSTANCE_ID, resource_id, value);
 }
 
+#if IS_ENABLED(CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL)
+static uint8_t harness_firmware_package[CONFIG_SIRENA_LWM2M_FIRMWARE_PACKAGE_SIZE_MAX];
+static size_t harness_firmware_total;
+static size_t harness_firmware_received;
+static size_t harness_firmware_kept;
+static size_t harness_firmware_received_checksum;
+static size_t harness_firmware_kept_checksum;
+
+static int harness_notify_firmware_state(void)
+{
+    return sirena_lwm2m_notify_resource(SIRENA_LWM2M_FIRMWARE_UPDATE_OBJECT_ID, 0U,
+                                        SIRENA_LWM2M_FIRMWARE_UPDATE_STATE_RESOURCE);
+}
+
+static void harness_firmware_begin(size_t total_size, void *user_data)
+{
+    int rc;
+
+    (void)user_data;
+
+    harness_firmware_total = total_size;
+    harness_firmware_received = 0U;
+    harness_firmware_kept = 0U;
+    harness_firmware_received_checksum = 0U;
+    harness_firmware_kept_checksum = 0U;
+    memset(harness_firmware_package, 0, sizeof(harness_firmware_package));
+
+    printk("sirena lwm2m conformance harness: the firmware transfer began with %u bytes\n",
+           (unsigned)total_size);
+
+    rc = harness_notify_firmware_state();
+    if (rc < 0) {
+        printk("sirena lwm2m conformance harness: the firmware state notification failed: %d\n", rc);
+    }
+}
+
+static void harness_firmware_chunk(const void *data, size_t length, void *user_data)
+{
+    const uint8_t *bytes = data;
+    size_t i;
+
+    (void)user_data;
+
+    for (i = 0U; i < length; ++i) {
+        harness_firmware_received_checksum += bytes[i];
+    }
+
+    if (harness_firmware_kept + length <= sizeof(harness_firmware_package)) {
+        memcpy(&harness_firmware_package[harness_firmware_kept], data, length);
+
+        for (i = 0U; i < length; ++i) {
+            harness_firmware_kept_checksum += bytes[i];
+        }
+
+        harness_firmware_kept += length;
+    }
+
+    harness_firmware_received += length;
+}
+
+static void harness_firmware_complete(void *user_data)
+{
+    int rc;
+
+    (void)user_data;
+
+    printk("sirena lwm2m conformance harness: the firmware package completed with %u bytes\n",
+           (unsigned)harness_firmware_received);
+
+    rc = harness_notify_firmware_state();
+    if (rc < 0) {
+        printk("sirena lwm2m conformance harness: the firmware state notification failed: %d\n", rc);
+    }
+}
+
+static bool harness_firmware_install(const char *name, const char *version, void *user_data)
+{
+    enum sirena_lwm2m_firmware_update_result result;
+    int rc;
+
+    (void)user_data;
+    (void)name;
+    (void)version;
+
+    if (harness_firmware_kept != harness_firmware_received) {
+        result = SIRENA_LWM2M_FIRMWARE_UPDATE_RESULT_NOT_ENOUGH_SPACE;
+    } else if (harness_firmware_total > 0U &&
+               harness_firmware_received != harness_firmware_total) {
+        result = SIRENA_LWM2M_FIRMWARE_UPDATE_RESULT_INVALID_PACKAGE;
+    } else if (harness_firmware_kept_checksum != harness_firmware_received_checksum) {
+        result = SIRENA_LWM2M_FIRMWARE_UPDATE_RESULT_INVALID_PACKAGE;
+    } else {
+        result = SIRENA_LWM2M_FIRMWARE_UPDATE_RESULT_NONE;
+    }
+
+    rc = harness_notify_firmware_state();
+    if (rc < 0) {
+        printk("sirena lwm2m conformance harness: the firmware state notification failed: %d\n", rc);
+    }
+
+    (void)sirena_lwm2m_firmware_update_report_result(result);
+
+    rc = harness_notify_firmware_state();
+    if (rc < 0) {
+        printk("sirena lwm2m conformance harness: the firmware state notification failed: %d\n", rc);
+    }
+
+    return result == SIRENA_LWM2M_FIRMWARE_UPDATE_RESULT_NONE;
+}
+
+static void harness_firmware_fail(enum sirena_lwm2m_firmware_update_result result,
+                                 void *user_data)
+{
+    (void)result;
+    (void)user_data;
+}
+
+static struct sirena_lwm2m_firmware_update_callbacks harness_firmware_callbacks = {
+    .begin = harness_firmware_begin,
+    .chunk = harness_firmware_chunk,
+    .complete = harness_firmware_complete,
+    .install = harness_firmware_install,
+    .fail = harness_firmware_fail,
+};
+#endif
+
 static int harness_prepare(void)
 {
 	struct sirena_lwm2m_provisioning provisioning = {
@@ -123,6 +252,34 @@ static int harness_prepare(void)
 	if (rc != 0) {
 		return rc;
 	}
+
+#if IS_ENABLED(CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL)
+	rc = sirena_lwm2m_firmware_update_register(&harness_firmware_callbacks, NULL);
+	if (rc != 0) {
+		return rc;
+	}
+
+	rc = sirena_lwm2m_firmware_update_set_package_info("sirena-conformance", "1.0.0");
+	if (rc != 0) {
+		return rc;
+	}
+
+	{
+		struct sirena_lwm2m_resource_attributes attributes = {
+			.has_pmin = true,
+			.pmin = 0U,
+		};
+
+		rc = sirena_lwm2m_set_resource_attributes(SIRENA_LWM2M_FIRMWARE_UPDATE_OBJECT_ID, 0U,
+							 SIRENA_LWM2M_FIRMWARE_UPDATE_STATE_RESOURCE,
+							 &attributes);
+		if (rc != 0) {
+			printk("sirena lwm2m conformance harness: the firmware state attributes failed: %d\n",
+			       rc);
+			return rc;
+		}
+	}
+#endif
 
 	rc = sirena_lwm2m_set_execute_handler(harness_execute_handler, NULL);
 	if (rc != 0) {

@@ -134,7 +134,7 @@ def remove_tap():
     subprocess.run(["ip", "link", "delete", TAP_DEVICE], capture_output=True, text=True)
 
 
-def check_registration(registration, endpoint, lifetime, version, binding):
+def check_registration(registration, endpoint, lifetime, version, binding, tier):
     checks = [
         ("the endpoint name", registration.get("endpoint"), endpoint),
         ("the lifetime", registration.get("lifetime"), lifetime),
@@ -145,10 +145,14 @@ def check_registration(registration, endpoint, lifetime, version, binding):
         if str(value) != str(expected):
             raise HarnessError("the registration carries " + name + " " + repr(value) +
                                " instead of " + repr(expected))
+    expected_objects = [SERVER_OBJECT_ID, DEVICE_OBJECT_ID]
+    if tier == "sirena":
+        expected_objects = expected_objects + [5]
+    expected_objects = sorted(expected_objects)
     objects = sorted(int(object_id) for object_id in registration.get("object_ids", []))
-    if objects != [SERVER_OBJECT_ID, DEVICE_OBJECT_ID]:
+    if objects != expected_objects:
         raise HarnessError("the registration carries the objects " + repr(objects) +
-                           " instead of " + repr([SERVER_OBJECT_ID, DEVICE_OBJECT_ID]))
+                           " instead of " + repr(expected_objects))
     instances = registration.get("object_instances")
     if instances is not None:
         for link in ("/" + str(SERVER_OBJECT_ID) + "/0", "/" + str(DEVICE_OBJECT_ID) + "/0"):
@@ -223,9 +227,14 @@ def run_tier(name):
         configure_tap(tap_address)
         registration = server.wait_for_registration(endpoint, 120)
         report("the " + server.name + " server registered the endpoint " + endpoint)
-        check_registration(registration, endpoint, lifetime, tier["version"], binding)
+        check_registration(registration, endpoint, lifetime, tier["version"], binding, name)
         observation = server.observe(battery_path)
         report("the " + server.name + " server observes " + battery_path)
+        firmware_observation = None
+        firmware_state_path = "/" + str(5) + "/0/3"
+        if name == "sirena":
+            firmware_observation = server.observe(firmware_state_path)
+            report("the " + server.name + " server observes " + firmware_state_path)
         value = server.wait_for_notification(observation, battery_path, 60)
         check_value("the notification of " + battery_path, value, telemetry_value, "integer")
         report("the " + server.name + " server received the notification of " + battery_path +
@@ -240,6 +249,41 @@ def run_tier(name):
         check_value("the read of " + utc_offset_path, value, write_value, "string")
         report("the " + server.name + " server read back " + utc_offset_path + " and got the value " +
                repr(write_value))
+
+        if name == "sirena":
+            firmware_package_path = "/5/0/0"
+            firmware_result_path = "/5/0/5"
+            firmware_update_path = "/5/0/2"
+            value = server.read(firmware_state_path)
+            check_value("the read of " + firmware_state_path, value, 0, "integer")
+            report("the " + server.name + " server read " + firmware_state_path +
+                   " before the write and got the idle state")
+            server.write(firmware_package_path, [1, 2, 3, 4], "opaque")
+            report("the " + server.name + " server wrote " + firmware_package_path)
+            value = server.wait_for_notification_value(firmware_observation,
+                                                        firmware_state_path, 1, 30)
+            check_value("the notification of " + firmware_state_path, value, 1, "integer")
+            report("the " + server.name + " server received the notification of " +
+                   firmware_state_path + " with the downloading state")
+            value = server.read(firmware_state_path)
+            check_value("the read of " + firmware_state_path, value, 2, "integer")
+            value = server.read(firmware_result_path)
+            check_value("the read of " + firmware_result_path, value, 0, "integer")
+            report("the " + server.name + " server read the downloaded state and the result")
+            server.execute(firmware_update_path)
+            report("the " + server.name + " server executed " + firmware_update_path)
+            value = server.wait_for_notification_value(firmware_observation,
+                                                        firmware_state_path, 3, 30)
+            check_value("the notification of " + firmware_state_path, value, 3, "integer")
+            report("the " + server.name + " server received the notification of " +
+                   firmware_state_path + " with the updating state")
+            value = server.read(firmware_result_path)
+            check_value("the read of " + firmware_result_path, value, 0, "integer")
+            value = server.read(firmware_state_path)
+            check_value("the read of " + firmware_state_path, value, 0, "integer")
+            report("the " + server.name + " server read the result of the installation and the " +
+                   "idle state")
+
         server.execute(reboot_path)
         report("the " + server.name + " server executed " + reboot_path + " and the client answered")
         code = wait_for_client(process, 120)

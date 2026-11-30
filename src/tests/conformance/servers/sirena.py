@@ -67,6 +67,27 @@ class SirenaServer(ServerAdapter):
             time.sleep(0.2)
         raise HarnessError("the Sirena server did not receive a notification of " + path)
 
+    def wait_for_notification_value(self, observation, path, value, timeout):
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            status, document, _ = api.request_json(
+                self.base_url, "GET",
+                "/api/clients/" + self.client_id + "/observations/" + observation +
+                "/notifications")
+            if status == 200 and document is not None:
+                for notification in document.get("notifications", []):
+                    if notification.get("path") != path:
+                        continue
+                    reported = notification.get("value", {})
+                    if isinstance(reported, dict):
+                        if reported.get("value") == value:
+                            return ServerValue(reported.get("type"), reported.get("value"))
+                    elif reported == value:
+                        return ServerValue(None, reported)
+            time.sleep(0.2)
+        raise HarnessError("the Sirena server did not receive a notification of " + path +
+                           " with the value " + str(value))
+
     def read(self, path):
         status, document, text = api.request_json(self.base_url, "POST",
                                                    "/api/clients/" + self.client_id + "/read",

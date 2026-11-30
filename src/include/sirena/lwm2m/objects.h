@@ -73,6 +73,8 @@ int sirena_lwm2m_objects_delete_instance(uint16_t object_id, uint16_t instance_i
 
 int sirena_lwm2m_set_string(uint16_t object_id, uint16_t instance_id,
                             uint16_t resource_id, const char *value);
+int sirena_lwm2m_notify_resource(uint16_t object_id, uint16_t instance_id,
+                                 uint16_t resource_id);
 int sirena_lwm2m_set_value(uint16_t object_id, uint16_t instance_id,
                            uint16_t resource_id, const struct sirena_lwm2m_value *value);
 int sirena_lwm2m_get_string(uint16_t object_id, uint16_t instance_id,

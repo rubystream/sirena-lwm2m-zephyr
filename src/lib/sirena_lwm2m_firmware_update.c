@@ -142,11 +142,11 @@ int sirena_lwm2m_firmware_update_transfer_end(void)
         return -EINVAL;
     }
 
+    firmware_state = SIRENA_LWM2M_FIRMWARE_UPDATE_STATE_DOWNLOADED;
+    firmware_transfer_clear();
     if (HAS_CB(complete)) {
         callbacks->complete(callback_user_data);
     }
-    firmware_state = SIRENA_LWM2M_FIRMWARE_UPDATE_STATE_DOWNLOADED;
-    firmware_transfer_clear();
     return 0;
 }
 
