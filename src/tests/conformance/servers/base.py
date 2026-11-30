@@ -23,6 +23,9 @@ class ServerAdapter:
     def wait_for_notification(self, observation, path, timeout):
         raise NotImplementedError
 
+    def wait_for_notification_value(self, observation, path, value, timeout):
+        raise NotImplementedError
+
     def read(self, path):
         raise NotImplementedError
 

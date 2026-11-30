@@ -40,7 +40,8 @@ The flow of the sample is the sequence an application follows:
 5. **Transport.** `sirena_lwm2m_transport_start()` starts the binding that the
    server URI and the security mode select.
 6. **Registration.** `sirena_lwm2m_transport_register()` registers the client.
-   The registration carries the mandatory objects only.
+   The registration carries the mandatory objects and the Firmware Update
+   object (5), which the sample enables.
 7. **Telemetry.** The sample writes a value with `sirena_lwm2m_set_value()` and
    publishes it with `sirena_lwm2m_notify_resource()`. The setter applies the
    write in the engine thread, so the value the client sends to the observers
@@ -53,9 +54,17 @@ The telemetry of the sample is the Device 9 Battery Level, which it lowers by
 five on every report. The Device 9 resource belongs to the optional resources
 of the Device object, so the sample enables
 `CONFIG_SIRENA_LWM2M_OBJECT_DEVICE_OPTIONAL`. The v1 object registry accepts
-the mandatory objects 0, 1 and 3 only, so an application cannot register an
-object of its own yet. A real application replaces the simulated battery
+the mandatory objects 0, 1 and 3 and the Firmware Update object (5), so an
+application cannot register an object of its own yet. A real application replaces the simulated battery
 level with the value of its own sensor, on a resource it owns.
+
+The sample also enables the Firmware Update object (5) and implements its
+application contract: it receives the package through the `chunk` callback,
+keeps the bytes in a bounded buffer, validates them when the server executes
+the Update resource, supplies the package name and version with
+`sirena_lwm2m_firmware_update_set_package_info()`, and reports the outcome
+with `sirena_lwm2m_firmware_update_report_result()`. The sample never reboots;
+it only prints what it would do.
 
 The flow lives in `sample_flow.c` and not in `main.c`, so that the test suite
 runs the very same code the application runs. `main.c` only reads the
@@ -142,6 +151,7 @@ another server without a change of the sources. The symbols live in the
 | `CONFIG_SIRENA_LWM2M_SAMPLE_SERIAL_NUMBER` | The serial number of the Device object. | `sirena-sample-0001` |
 | `CONFIG_SIRENA_LWM2M_SAMPLE_FIRMWARE_VERSION` | The firmware version of the Device object. | `1.0.0` |
 | `CONFIG_SIRENA_LWM2M_SAMPLE_RUN_SECONDS` | The lifetime of the sample run in seconds. | 10 |
+| `CONFIG_SIRENA_LWM2M_SAMPLE_FIRMWARE_PACKAGE_SIZE` | The size of the bounded buffer the sample uses to keep the firmware package it receives. | 64 |
 | `CONFIG_SIRENA_LWM2M_SAMPLE_TELEMETRY_INTERVAL_MS` | The interval between the telemetry reports in milliseconds. | 1000 |
 
 A build that points the sample at another server overrides the symbols in its
@@ -207,7 +217,7 @@ copy of it.
 
 | Assertion | What it proves |
 | --- | --- |
-| The peer receives the registration and its payload carries `</1/0>` and `</3/0>` and no `</0/0>` | The client registers and the registration holds the mandatory objects only. |
+| The peer receives the registration and its payload carries `</1/0>`, `</3/0>` and `</5/0>` and no `</0/0>` | The client registers and the registration holds the mandatory objects and the Firmware Update object. |
 | The registration carries `ep=sirena-sample-test`, `lwm2m=1.2`, `lt=300` and `b=U` | The endpoint name, the version, the lifetime and the binding of the registration reach the server. |
 | The peer observes `/3/0/9` and receives the notification of the sample | The telemetry of the sample reaches the observer of the server. |
 | The notification is a confirmable message and carries a value the sample publishes | The notification follows the observation of RFC 7641 and carries the current value. |
@@ -216,6 +226,7 @@ copy of it.
 | The peer receives the initial value again after the command | The handler acts on the command and changes the value the sample publishes. |
 | The peer reads the four identity resources and receives the manufacturer, the model number, the serial number and the firmware version of the sample | The identity the sample sets with the typed setters reaches the server. |
 | The peer writes `/1/0/1` and reads the new value back | A remote write reaches the client and the value is stored. |
+| The peer writes `/5/0/0` with a package, reads `/5/0/3` and receives the downloaded state, executes `/5/0/2`, and reads `/5/0/3` and `/5/0/5` back | The sample receives the firmware package, validates it and reports a successful outcome to the server. |
 | The peer receives the deregistration and the sample thread ends on its own | The sample shuts down cleanly and within its bounded lifetime. |
 
 ## The other suites

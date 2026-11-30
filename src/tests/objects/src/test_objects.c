@@ -261,7 +261,11 @@ ZTEST(sirena_lwm2m_objects, test_object_enabled)
 
     zassert_false(sirena_lwm2m_object_enabled(2U), "object 2 enabled");
     zassert_false(sirena_lwm2m_object_enabled(4U), "object 4 enabled");
+#if IS_ENABLED(CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL)
+    zassert_true(sirena_lwm2m_object_enabled(5U), "object 5 disabled");
+#else
     zassert_false(sirena_lwm2m_object_enabled(5U), "object 5 enabled");
+#endif
     zassert_false(sirena_lwm2m_object_enabled(99U), "object 99 enabled");
 }
 

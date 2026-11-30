@@ -1,6 +1,8 @@
+#include "sirena_lwm2m_bindings.h"
 #include <sirena/lwm2m/protocol.h>
 #include <sirena/lwm2m/codec.h>
 #include <sirena/lwm2m/engine.h>
+#include <sirena/lwm2m/transport.h>
 #include <sirena/lwm2m/object_registry.h>
 #include <sirena/lwm2m/objects.h>
 #include <zephyr/sys/util.h>
@@ -1251,6 +1253,13 @@ int sirena_lwm2m_send(const struct sirena_lwm2m_send_record *records, size_t cou
 int sirena_lwm2m_notify_resource(uint16_t object_id, uint16_t instance_id,
                                  uint16_t resource_id)
 {
+    k_tid_t current = k_current_get();
+    k_tid_t engine_tid = sirena_lwm2m_engine_thread_id();
+
+    if (engine_tid != NULL && engine_tid == current) {
+        return sirena_lwm2m_transport_notify_direct(object_id, instance_id, resource_id);
+    }
+
     struct sirena_lwm2m_notify_request notify = {
         .object_id = object_id,
         .instance_id = instance_id,

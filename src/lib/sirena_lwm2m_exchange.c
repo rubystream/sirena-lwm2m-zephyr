@@ -145,7 +145,8 @@ int sirena_lwm2m_exchange_register(char *path, size_t path_capacity, char *paylo
         return rc;
     }
 
-    rc = sirena_lwm2m_link_format_objects(payload, payload_capacity, payload_length);
+    rc = sirena_lwm2m_link_format_objects(payload, payload_capacity, payload_length,
+                                          SIRENA_LWM2M_LINK_FORMAT_NO_EXCLUSION);
     if (rc != 0) {
         return rc;
     }

@@ -483,6 +483,23 @@ a TLS security mode.
 
 A failed handshake sends no request: the server never sees the registration.
 
+## Firmware packages and block-wise reception
+
+When `CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL` is enabled, the
+Firmware Update object belongs to the CoAP and DTLS bindings: the MQTT
+registration payload never advertises it.
+
+The block-wise reception of a firmware package lives in the CoAP endpoint,
+`src/lib/sirena_lwm2m_coap_endpoint.c`, on writes to `/5/0/0`: it recognises
+a Block1 option, answers `2.31 Continue` with the block option echoed back,
+refuses a block that does not continue the transfer with `4.00 Bad Request`,
+refuses a block larger than the effective limit with `4.13 Request Entity Too
+Large`, and answers `2.04 Changed` after the last block. The module hands
+every block to the application as it arrives; it owns no image and no flash.
+
+The protocol core stays transport neutral and knows nothing of blocks: see
+[Protocol Core](protocol.md).
+
 ## MQTT binding
 
 The binding implements the OMA LwM2M 1.2 MQTT transport binding, section 8
@@ -848,6 +865,7 @@ can match it.
 | `CONFIG_SIRENA_LWM2M_COAP_RESPONSE_TIMEOUT_MS` | Time the binding waits for a server response. | 10000 |
 | `CONFIG_SIRENA_LWM2M_ENGINE_POLL_INTERVAL_MS` | Interval the engine thread polls the transport socket with. | 20 |
 | `CONFIG_SIRENA_LWM2M_COAP_MESSAGE_MAX` | Size of the buffer that holds a CoAP message. | 512 |
+| `CONFIG_SIRENA_LWM2M_COAP_BLOCK_SIZE` | CoAP block size in bytes for firmware package reception. | 64 |
 | `CONFIG_SIRENA_LWM2M_TRANSPORT_MQTT` | Enables the MQTT binding. It depends on `CONFIG_NET_SOCKETS`, `CONFIG_NET_TCP`, `CONFIG_MQTT_LIB`, `CONFIG_MBEDTLS` and `CONFIG_NET_SOCKETS_SOCKOPT_TLS` and selects `CONFIG_MQTT_LIB_TLS` and the mbed TLS PSK key exchange. | `n` |
 | `CONFIG_SIRENA_LWM2M_MQTT_SEC_TAG` | Secure tag under which the MQTT binding registers the credentials. It has to be unique in the application. | 2 |
 | `CONFIG_SIRENA_LWM2M_MQTT_TOPIC_MAX` | Maximum length of the MQTT topic of the endpoint. | 128 |
@@ -904,8 +922,10 @@ are documented in [Protocol Core](protocol.md).
 npm run test:coap
 npm run test:coap-override
 npm run test:dtls
+npm run test:dtls-firmware
 npm run test:dtls-nosec
 npm run test:protocol
+npm run test:protocol-firmware
 npm run test:mqtt
 ```
 

@@ -354,6 +354,16 @@ static int transport_dispatch(enum sirena_lwm2m_engine_operation operation, void
     }
 }
 
+int sirena_lwm2m_transport_notify_direct(uint16_t object_id, uint16_t instance_id,
+                                     uint16_t resource_id)
+{
+    if (transport_ops == NULL || transport_ops->notify == NULL) {
+        return -ENOTSUP;
+    }
+
+    return transport_ops->notify(object_id, instance_id, resource_id);
+}
+
 int sirena_lwm2m_transport_engine_ensure(void)
 {
     int rc;
