@@ -330,22 +330,6 @@ the Deregister requests could not be addressed.
 The Deregister request clears the stored location path. A Deregister or an
 Update without a prior registration fails with `-EINVAL`.
 
-### Firmware packages and block-wise reception
-
-When `CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL` is enabled, the
-Firmware Update object belongs to the CoAP and DTLS bindings. The block-wise
-reception of a firmware package lives in the CoAP endpoint,
-`src/lib/sirena_lwm2m_coap_endpoint.c`, on writes to `/5/0/0`: it recognises
-a Block1 option, answers `2.31 Continue` with the block option echoed back,
-refuses a block that does not continue the transfer with `4.00 Bad Request`,
-refuses a block larger than the effective limit with `4.13 Request Entity Too
-Large`, and answers `2.04 Changed` after the last block. The module hands
-every block to the application as it arrives; it owns no image and no flash.
-
-The protocol core stays transport neutral and knows nothing of blocks: see
-[Protocol Core](protocol.md). The MQTT binding carries no firmware update and
-has no block-wise transfer of large payloads.
-
 ### Error codes
 
 | Code | Meaning |
@@ -838,6 +822,24 @@ can match it.
 - The Create and the Delete operations. The client answers them with 501.
 - The block-wise transfer of large payloads.
 - The MQTT Server object (id 24) and the COSE object (id 23).
+
+## Firmware packages and block-wise reception
+
+When `CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL` is enabled, the
+Firmware Update object belongs to the CoAP and DTLS bindings: the MQTT
+registration payload never advertises it, so an MQTT server never sees the
+object.
+
+The block-wise reception of a firmware package lives in the CoAP endpoint,
+`src/lib/sirena_lwm2m_coap_endpoint.c`, on writes to `/5/0/0`: it recognises
+a Block1 option, answers `2.31 Continue` with the block option echoed back,
+refuses a block that does not continue the transfer with `4.00 Bad Request`,
+refuses a block larger than the effective limit with `4.13 Request Entity Too
+Large`, and answers `2.04 Changed` after the last block. The module hands
+every block to the application as it arrives; it owns no image and no flash.
+
+The protocol core stays transport neutral and knows nothing of blocks: see
+[Protocol Core](protocol.md).
 
 ## Configuration
 

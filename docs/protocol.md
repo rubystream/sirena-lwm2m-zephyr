@@ -252,7 +252,10 @@ error codes of the API are the negative `errno` values of the table.
 
 - The Observe-Composite operation.
 - The creation and the deletion of object instances.
-- The block-wise transfer of large payloads. It lives in the CoAP endpoint (`src/lib/sirena_lwm2m_coap_endpoint.c`); the protocol core stays transport neutral and knows nothing of blocks. See [Transport](transport.md).
+- The block-wise transfer of large payloads. It lives in the CoAP endpoint
+  (`src/lib/sirena_lwm2m_coap_endpoint.c`); the protocol core stays transport
+  neutral and knows nothing of blocks. See
+  [Transport Bindings](transport.md).
 - The decoding of the structured content formats. The codec encodes them, but a
   single write in one of them is refused with 4.15. The composite operations
   parse the SenML JSON and SenML CBOR record sets only.
