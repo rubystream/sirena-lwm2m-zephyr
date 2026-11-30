@@ -250,14 +250,17 @@ The Sirena tier also proves the firmware update flow against the Sirena server:
 5. **Install.** The server executes the Update resource `/5/0/2`; the client
    installs the package and reports the outcome.
 6. **Updating state.** The server receives the notification with the updating
-   state `3`, which proves that the client took the installation.
+   state `3`, which proves that the client took the installation. The client
+   sends the state of the installation and the idle state of the outcome back
+   to back, and the server keeps the notifications of an observation, so the
+   scenario relies on the history of the observation.
 7. **Result of the installation.** The server reads the update result and the
    state back and gets the result of the installation and the idle state `0`.
 
 The client receives the package into a bounded buffer, validates it and
 supplies the package name and version it stored. It publishes the state it
-passes through as a notification of the state resource, from the thread that
-handles the request, so that the server sees the transition while it runs.
+holds as a notification of the state resource, from the thread that handles the
+request, so that the server sees the transition while it runs.
 
 The client never reboots on its own: the reboot stays the decision of the
 server through the Device 4 Reboot resource. The Sirena tier
@@ -265,6 +268,7 @@ advertises the Firmware Update object (5), so its registration carries the
 objects `1`, `3` and `5`; the Leshan tier is untouched and still carries only
 `1` and `3`.
 
-Every step of the scenario carries a deadline of 30 seconds or less; a step
-that does not reach its expected value within its deadline raises
-`HarnessError` and fails the run instead of hanging it.
+Every wait of the scenario carries a deadline of 30 seconds; a wait that does
+not reach its expected value within its deadline raises `HarnessError` and
+fails the run instead of hanging it. The requests to the server carry the
+timeout of the API call.

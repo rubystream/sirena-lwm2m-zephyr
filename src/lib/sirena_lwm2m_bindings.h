@@ -30,7 +30,7 @@ int sirena_lwm2m_mqtt_stop_engine(void);
 #endif
 
 int sirena_lwm2m_transport_engine_ensure(void);
-int sirena_lwm2m_transport_notify_now(uint16_t object_id, uint16_t instance_id,
+int sirena_lwm2m_transport_notify_direct(uint16_t object_id, uint16_t instance_id,
                                       uint16_t resource_id);
 
 #endif

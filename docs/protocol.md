@@ -157,6 +157,13 @@ observations that were notified, so `0` means that no observation of that path
 was registered. It returns `-ENOTSUP` when no transport is bound or when the
 engine thread does not run.
 
+A call that the engine thread itself makes — from inside a write, an execute
+or a read that the engine thread handles — does not queue the work behind the
+engine that is running it, because that queue waits for the engine: the
+notification goes out in the call itself. The value that the notification
+carries is the value of the resource at that moment, so a callback that
+publishes a state sees the state it has just set.
+
 The application publishes the value with `sirena_lwm2m_set_value()` of
 `sirena/lwm2m/objects.h` before it calls `sirena_lwm2m_notify_resource()`. The
 setter applies the write in engine context, so the value the client reads from

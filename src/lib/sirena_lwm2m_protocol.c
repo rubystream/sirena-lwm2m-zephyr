@@ -1257,7 +1257,7 @@ int sirena_lwm2m_notify_resource(uint16_t object_id, uint16_t instance_id,
     k_tid_t engine_tid = sirena_lwm2m_engine_thread_id();
 
     if (engine_tid != NULL && engine_tid == current) {
-        return sirena_lwm2m_transport_notify_now(object_id, instance_id, resource_id);
+        return sirena_lwm2m_transport_notify_direct(object_id, instance_id, resource_id);
     }
 
     struct sirena_lwm2m_notify_request notify = {

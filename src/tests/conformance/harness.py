@@ -17,10 +17,15 @@ TAP_DEVICE = "zeth"
 CLIENT_LOG = "/tmp/conformance-client.log"
 SERVER_OBJECT_ID = 1
 DEVICE_OBJECT_ID = 3
+FIRMWARE_UPDATE_OBJECT_ID = 5
 INSTANCE_ID = 0
 BATTERY_RESOURCE_ID = 9
 UTC_OFFSET_RESOURCE_ID = 14
 REBOOT_RESOURCE_ID = 4
+FIRMWARE_PACKAGE_RESOURCE_ID = 0
+FIRMWARE_UPDATE_RESOURCE_ID = 2
+FIRMWARE_STATE_RESOURCE_ID = 3
+FIRMWARE_RESULT_RESOURCE_ID = 5
 CONFIG_PREFIXES = ("CONFIG_SIRENA_LWM2M_CONFORMANCE_", "CONFIG_SIRENA_LWM2M_LWM2M_VERSION")
 
 TIERS = {
@@ -28,11 +33,13 @@ TIERS = {
         "server": LeshanServer,
         "extra_conf": SOURCE_DIR + "/prj-leshan.conf",
         "version": "1.1",
+        "firmware": False,
     },
     "sirena": {
         "server": SirenaServer,
         "extra_conf": SOURCE_DIR + "/prj-sirena.conf",
         "version": "1.2",
+        "firmware": True,
     },
 }
 
@@ -134,7 +141,7 @@ def remove_tap():
     subprocess.run(["ip", "link", "delete", TAP_DEVICE], capture_output=True, text=True)
 
 
-def check_registration(registration, endpoint, lifetime, version, binding, tier):
+def check_registration(registration, endpoint, lifetime, version, binding, firmware):
     checks = [
         ("the endpoint name", registration.get("endpoint"), endpoint),
         ("the lifetime", registration.get("lifetime"), lifetime),
@@ -146,8 +153,8 @@ def check_registration(registration, endpoint, lifetime, version, binding, tier)
             raise HarnessError("the registration carries " + name + " " + repr(value) +
                                " instead of " + repr(expected))
     expected_objects = [SERVER_OBJECT_ID, DEVICE_OBJECT_ID]
-    if tier == "sirena":
-        expected_objects = expected_objects + [5]
+    if firmware:
+        expected_objects = expected_objects + [FIRMWARE_UPDATE_OBJECT_ID]
     expected_objects = sorted(expected_objects)
     objects = sorted(int(object_id) for object_id in registration.get("object_ids", []))
     if objects != expected_objects:
@@ -227,12 +234,14 @@ def run_tier(name):
         configure_tap(tap_address)
         registration = server.wait_for_registration(endpoint, 120)
         report("the " + server.name + " server registered the endpoint " + endpoint)
-        check_registration(registration, endpoint, lifetime, tier["version"], binding, name)
+        check_registration(registration, endpoint, lifetime, tier["version"], binding,
+                           tier["firmware"])
         observation = server.observe(battery_path)
         report("the " + server.name + " server observes " + battery_path)
         firmware_observation = None
-        firmware_state_path = "/" + str(5) + "/0/3"
-        if name == "sirena":
+        firmware_state_path = "/" + str(FIRMWARE_UPDATE_OBJECT_ID) + "/" + str(INSTANCE_ID) + \
+            "/" + str(FIRMWARE_STATE_RESOURCE_ID)
+        if tier["firmware"]:
             firmware_observation = server.observe(firmware_state_path)
             report("the " + server.name + " server observes " + firmware_state_path)
         value = server.wait_for_notification(observation, battery_path, 60)
@@ -250,10 +259,13 @@ def run_tier(name):
         report("the " + server.name + " server read back " + utc_offset_path + " and got the value " +
                repr(write_value))
 
-        if name == "sirena":
-            firmware_package_path = "/5/0/0"
-            firmware_result_path = "/5/0/5"
-            firmware_update_path = "/5/0/2"
+        if tier["firmware"]:
+            firmware_package_path = "/" + str(FIRMWARE_UPDATE_OBJECT_ID) + "/" + \
+                str(INSTANCE_ID) + "/" + str(FIRMWARE_PACKAGE_RESOURCE_ID)
+            firmware_result_path = "/" + str(FIRMWARE_UPDATE_OBJECT_ID) + "/" + \
+                str(INSTANCE_ID) + "/" + str(FIRMWARE_RESULT_RESOURCE_ID)
+            firmware_update_path = "/" + str(FIRMWARE_UPDATE_OBJECT_ID) + "/" + \
+                str(INSTANCE_ID) + "/" + str(FIRMWARE_UPDATE_RESOURCE_ID)
             value = server.read(firmware_state_path)
             check_value("the read of " + firmware_state_path, value, 0, "integer")
             report("the " + server.name + " server read " + firmware_state_path +

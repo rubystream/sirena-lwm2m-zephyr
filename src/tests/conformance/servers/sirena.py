@@ -80,9 +80,9 @@ class SirenaServer(ServerAdapter):
                         continue
                     reported = notification.get("value", {})
                     if isinstance(reported, dict):
-                        if reported.get("value") == value:
+                        if str(reported.get("value")) == str(value):
                             return ServerValue(reported.get("type"), reported.get("value"))
-                    elif reported == value:
+                    elif str(reported) == str(value):
                         return ServerValue(None, reported)
             time.sleep(0.2)
         raise HarnessError("the Sirena server did not receive a notification of " + path +
