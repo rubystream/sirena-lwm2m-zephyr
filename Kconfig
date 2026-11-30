@@ -423,6 +423,26 @@ config SIRENA_LWM2M_COAP_MESSAGE_MAX
 	default 512
 	range 128 2048
 
+config SIRENA_LWM2M_COAP_BLOCK_SIZE
+	int "CoAP block size in bytes for firmware package reception"
+	default 64
+	range 16 SIRENA_LWM2M_COAP_MESSAGE_MAX
+	depends on SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL
+	help
+	  The client accepts only blocks up to the configured size, and a
+	  larger block is refused with an error response instead of being
+	  silently dropped.
+
+	  The effective size is the configured value rounded down to a valid
+	  CoAP block size, a power of two from 16 to 1024, and capped at half
+	  of CONFIG_SIRENA_LWM2M_COAP_MESSAGE_MAX, so that a block plus the
+	  CoAP header always fits the message buffer. The range above cannot
+	  express that half, because the Kconfig parser of this Zephyr
+	  version takes no arithmetic on a symbol.
+
+	  The default fits the default CoAP message buffer without changing
+	  any existing default.
+
 endif
 
 rsource "src/samples/lwm2m_client/Kconfig.sample"

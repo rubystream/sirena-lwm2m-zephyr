@@ -11,6 +11,9 @@
 #include <stdlib.h>
 #include <math.h>
 
+#if IS_ENABLED(CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL)
+#include <sirena/lwm2m/firmware_update.h>
+#endif
 #define SIRENA_LWM2M_COAP_PATH_SEGMENTS 3
 #define SIRENA_LWM2M_COAP_PATH_OPTIONS (SIRENA_LWM2M_COAP_PATH_SEGMENTS + 1)
 #define SIRENA_LWM2M_COAP_OPTIONS 16
@@ -51,6 +54,12 @@ static struct net_sockaddr_storage endpoint_server;
 static net_socklen_t endpoint_server_length;
 static struct sirena_lwm2m_coap_exchange exchange;
 static struct sirena_lwm2m_coap_observer observers[CONFIG_SIRENA_LWM2M_MAX_OBSERVATIONS];
+#if IS_ENABLED(CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL)
+static bool firmware_transfer_active;
+static uint32_t firmware_expected_block;
+static size_t firmware_received_bytes;
+static size_t firmware_total_size;
+#endif
 static uint8_t receive_buffer[CONFIG_SIRENA_LWM2M_COAP_MESSAGE_MAX];
 static uint8_t send_buffer[CONFIG_SIRENA_LWM2M_COAP_MESSAGE_MAX];
 static uint8_t response_payload[CONFIG_SIRENA_LWM2M_PROTOCOL_PAYLOAD_MAX];
@@ -332,6 +341,47 @@ static int endpoint_parse_accept(const struct coap_packet *packet, uint16_t *acc
     return 0;
 }
 
+#if IS_ENABLED(CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL)
+static void endpoint_send_block_response(uint8_t response_type, uint16_t message_id,
+                                         uint8_t token_length, const uint8_t *token,
+                                         uint8_t code, int block1_raw,
+                                         const struct net_sockaddr *peer, net_socklen_t peer_length)
+{
+    struct coap_packet response;
+
+    if (coap_packet_init(&response, send_buffer, sizeof(send_buffer), COAP_VERSION_1, response_type,
+                         token_length, token, code, message_id) < 0) {
+        return;
+    }
+
+    if (block1_raw >= 0) {
+        (void)coap_append_option_int(&response, COAP_OPTION_BLOCK1, (unsigned int)block1_raw);
+    }
+
+    (void)zsock_sendto(endpoint_socket, response.data, response.offset, 0, peer, peer_length);
+}
+
+static size_t endpoint_firmware_block_limit(void)
+{
+    size_t configured = (size_t)CONFIG_SIRENA_LWM2M_COAP_BLOCK_SIZE;
+    size_t rounded = 16U;
+
+    if (configured < 16U) {
+        configured = 16U;
+    }
+
+    while (rounded * 2U <= configured && rounded < 1024U) {
+        rounded *= 2U;
+    }
+
+    while (rounded > ((size_t)CONFIG_SIRENA_LWM2M_COAP_MESSAGE_MAX / 2U) && rounded > 16U) {
+        rounded /= 2U;
+    }
+
+    return rounded;
+}
+#endif
+
 static void endpoint_handle_request(struct coap_packet *packet, const struct net_sockaddr *peer,
                                     net_socklen_t peer_length)
 {
@@ -351,6 +401,11 @@ static void endpoint_handle_request(struct coap_packet *packet, const struct net
     uint8_t request_type = coap_header_get_type(packet);
     uint8_t response_type;
     int content_format;
+#if IS_ENABLED(CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL)
+    bool block1_more = false;
+    uint32_t block1_num = 0U;
+    int block1_raw = -1;
+#endif
     struct sirena_lwm2m_resource_attributes request_attributes = {0};
     bool write_attributes = false;
     bool unknown_query = false;
@@ -426,6 +481,13 @@ static void endpoint_handle_request(struct coap_packet *packet, const struct net
     observe = coap_get_option_int(packet, COAP_OPTION_OBSERVE);
     content_format = coap_get_option_int(packet, COAP_OPTION_CONTENT_FORMAT);
     payload = coap_packet_get_payload(packet, &payload_length);
+#if IS_ENABLED(CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL)
+    block1_raw = coap_get_option_int(packet, COAP_OPTION_BLOCK1);
+    if (block1_raw >= 0) {
+        block1_num = (uint32_t)block1_raw >> 4;
+        block1_more = ((block1_raw >> 3) & 1) != 0;
+    }
+#endif
 
     {
         struct coap_option query_options[SIRENA_LWM2M_COAP_OPTIONS];
@@ -617,6 +679,90 @@ static void endpoint_handle_request(struct coap_packet *packet, const struct net
         return;
     }
 
+#if IS_ENABLED(CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL)
+    if (coap_header_get_code(packet) == COAP_METHOD_PUT &&
+        path[0] == SIRENA_LWM2M_FIRMWARE_UPDATE_OBJECT_ID && path[1] == 0U &&
+        path_count >= 3U && path[2] == SIRENA_LWM2M_FIRMWARE_UPDATE_PACKAGE_RESOURCE &&
+        block1_raw >= 0) {
+        size_t total_size = 0U;
+        size_t block_limit = endpoint_firmware_block_limit();
+        unsigned int szx = (unsigned int)(block1_raw & 0x07);
+        size_t announced_block = 16U << szx;
+        int size1 = coap_get_option_int(packet, COAP_OPTION_SIZE1);
+
+        if (size1 >= 0) {
+            total_size = (size_t)size1;
+        }
+
+        if (announced_block > block_limit || payload_length > block_limit) {
+            (void)endpoint_send_message(response_type, response_message_id, token_length, token,
+                                        COAP_RESPONSE_CODE_REQUEST_TOO_LARGE, false, 0U, -1,
+                                        NULL, 0U, peer, peer_length);
+            return;
+        }
+
+        if (!firmware_transfer_active) {
+            if (block1_num != 0U) {
+                (void)endpoint_send_message(response_type, response_message_id, token_length, token,
+                                            COAP_RESPONSE_CODE_BAD_REQUEST, false, 0U, -1, NULL, 0U,
+                                            peer, peer_length);
+                return;
+            }
+
+            if (sirena_lwm2m_firmware_update_transfer_start(total_size) != 0) {
+                (void)endpoint_send_message(response_type, response_message_id, token_length, token,
+                                            COAP_RESPONSE_CODE_INTERNAL_ERROR, false, 0U, -1, NULL,
+                                            0U, peer, peer_length);
+                return;
+            }
+            firmware_transfer_active = true;
+            firmware_expected_block = 0U;
+            firmware_received_bytes = 0U;
+            firmware_total_size = total_size;
+        } else if (block1_num != firmware_expected_block) {
+            (void)endpoint_send_message(response_type, response_message_id, token_length, token,
+                                        COAP_RESPONSE_CODE_BAD_REQUEST, false, 0U, -1, NULL, 0U,
+                                        peer, peer_length);
+            return;
+        }
+
+        if (sirena_lwm2m_firmware_update_transfer_block(payload, payload_length) != 0) {
+            (void)endpoint_send_message(response_type, response_message_id, token_length, token,
+                                        COAP_RESPONSE_CODE_INTERNAL_ERROR, false, 0U, -1, NULL, 0U,
+                                        peer, peer_length);
+            return;
+        }
+
+        firmware_expected_block = block1_num + 1U;
+        firmware_received_bytes += payload_length;
+
+        if (block1_more) {
+            endpoint_send_block_response(response_type, response_message_id, token_length, token,
+                                         COAP_RESPONSE_CODE_CONTINUE, block1_raw, peer, peer_length);
+            return;
+        }
+
+        if (firmware_total_size > 0U && firmware_received_bytes != firmware_total_size) {
+            (void)endpoint_send_message(response_type, response_message_id, token_length, token,
+                                        COAP_RESPONSE_CODE_BAD_REQUEST, false, 0U, -1, NULL, 0U, peer,
+                                        peer_length);
+            return;
+        }
+
+        if (sirena_lwm2m_firmware_update_transfer_end() != 0) {
+            (void)endpoint_send_message(response_type, response_message_id, token_length, token,
+                                        COAP_RESPONSE_CODE_INTERNAL_ERROR, false, 0U, -1, NULL, 0U,
+                                        peer, peer_length);
+            return;
+        }
+        firmware_transfer_active = false;
+        firmware_expected_block = 0U;
+        endpoint_send_block_response(response_type, response_message_id, token_length, token,
+                                     COAP_RESPONSE_CODE_CHANGED, block1_raw, peer, peer_length);
+        return;
+    }
+#endif
+
     (void)sirena_lwm2m_protocol_execute(&protocol_request, &protocol_response);
 
     code = endpoint_status_code(protocol_response.status);
@@ -697,6 +843,12 @@ int sirena_lwm2m_coap_endpoint_start(int socket)
 
     memset(observers, 0, sizeof(observers));
     memset(&exchange, 0, sizeof(exchange));
+#if IS_ENABLED(CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL)
+    firmware_transfer_active = false;
+    firmware_expected_block = 0U;
+    firmware_received_bytes = 0U;
+    firmware_total_size = 0U;
+#endif
 
     return 0;
 }
@@ -706,6 +858,12 @@ void sirena_lwm2m_coap_endpoint_stop(void)
     endpoint_socket = -1;
     memset(observers, 0, sizeof(observers));
     memset(&exchange, 0, sizeof(exchange));
+#if IS_ENABLED(CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL)
+    firmware_transfer_active = false;
+    firmware_expected_block = 0U;
+    firmware_received_bytes = 0U;
+    firmware_total_size = 0U;
+#endif
 }
 
 int sirena_lwm2m_coap_endpoint_poll(int timeout_ms)

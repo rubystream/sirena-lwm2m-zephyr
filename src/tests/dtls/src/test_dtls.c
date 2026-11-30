@@ -10,6 +10,7 @@
 #include <sirena/lwm2m/engine.h>
 #include <sirena/lwm2m/object_registry.h>
 #include <sirena/lwm2m/objects.h>
+#include <sirena/lwm2m/firmware_update.h>
 #include <sirena/lwm2m/transport.h>
 #include "sirena_lwm2m_credentials.h"
 #include <mbedtls/ssl_ciphersuites.h>
@@ -61,6 +62,9 @@ static k_tid_t value_write_thread;
 static int dtls_peer_socket = -1;
 static uint16_t peer_port;
 static uint16_t dtls_peer_port;
+static struct net_sockaddr_storage dtls_client_address;
+static net_socklen_t dtls_client_length;
+static bool dtls_client_known;
 
 K_THREAD_STACK_DEFINE(dtls_peer_stack, 4096);
 static struct k_thread dtls_peer_thread;
@@ -231,6 +235,10 @@ static void dtls_peer_entry(void *first, void *second, void *third)
 		}
 
 		peer_record(&dtls_request, &request, buffer[1] & 0x07U);
+
+		memcpy(&dtls_client_address, &peer_address, peer_length);
+		dtls_client_length = peer_length;
+		dtls_client_known = true;
 
 		dtls_peer_reply(&request, (struct net_sockaddr *)&peer_address, peer_length);
 	}
@@ -488,6 +496,8 @@ static void test_before(void *fixture)
 
 	memset(&dtls_request, 0, sizeof(dtls_request));
 	memset(&plain_request, 0, sizeof(plain_request));
+	dtls_client_known = false;
+	dtls_client_length = 0U;
 
 	rc = sirena_lwm2m_registry_init();
 	zassert_equal(rc, 0, "registry init failed");
@@ -524,7 +534,11 @@ ZTEST(sirena_lwm2m_dtls, test_register_sends_expected_request)
 	zassert_true(peer_has_query(&dtls_request, "b=U"), "missing binding mode");
 	zassert_equal(dtls_request.content_format, COAP_CONTENT_FORMAT_APP_LINK_FORMAT,
 		      "unexpected content format");
+#if IS_ENABLED(CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL)
+	zassert_str_equal(dtls_request.payload, "</1/0>,</3/0>,</5/0>", "unexpected registration payload");
+#else
 	zassert_str_equal(dtls_request.payload, "</1/0>,</3/0>", "unexpected registration payload");
+#endif
 	zassert_true(strstr(dtls_request.payload, "</0/0>") == NULL,
 		      "the security object must not be listed");
 }
@@ -847,3 +861,119 @@ ZTEST(sirena_lwm2m_dtls, test_nosec_requires_the_development_gate)
 	zassert_false(plain_request.received, "no request must be sent");
 #endif
 }
+
+#if IS_ENABLED(CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL)
+
+static uint8_t dtls_firmware_received[128];
+static size_t dtls_firmware_received_length;
+static size_t dtls_firmware_total;
+
+static void dtls_firmware_chunk_cb(const void *data, size_t length, void *user_data)
+{
+	(void)user_data;
+	memcpy(&dtls_firmware_received[dtls_firmware_received_length], data, length);
+	dtls_firmware_received_length += length;
+}
+
+static void dtls_firmware_begin_cb(size_t total_size, void *user_data)
+{
+	(void)user_data;
+	dtls_firmware_total = total_size;
+}
+
+static void dtls_peer_send_block(uint32_t block_num, bool more, const uint8_t *payload,
+				 size_t payload_length, uint32_t total_size, bool first,
+				 unsigned int szx)
+{
+	uint8_t buffer[256];
+	struct coap_packet packet;
+	uint32_t raw;
+	static uint8_t token[2] = {0x12, 0x34};
+	int rc;
+
+	raw = (block_num << 4) | ((more ? 1U : 0U) << 3) | szx;
+
+	rc = coap_packet_init(&packet, buffer, sizeof(buffer), 1, COAP_TYPE_CON, 2, token,
+			      COAP_METHOD_PUT, (uint16_t)(0x1000 + block_num));
+	zassert_equal(rc, 0, "packet init failed: %d", rc);
+
+	rc = coap_packet_append_option(&packet, COAP_OPTION_URI_PATH, (const uint8_t *)"5", 1);
+	zassert_equal(rc, 0, "uri path option failed");
+	rc = coap_packet_append_option(&packet, COAP_OPTION_URI_PATH, (const uint8_t *)"0", 1);
+	zassert_equal(rc, 0, "uri path option failed");
+	rc = coap_packet_append_option(&packet, COAP_OPTION_URI_PATH, (const uint8_t *)"0", 1);
+	zassert_equal(rc, 0, "uri path option failed");
+	rc = coap_append_option_int(&packet, COAP_OPTION_BLOCK1, raw);
+	zassert_equal(rc, 0, "block1 option failed: %d", rc);
+	if (first && total_size > 0U) {
+		rc = coap_append_option_int(&packet, COAP_OPTION_SIZE1, (uint32_t)total_size);
+		zassert_equal(rc, 0, "size1 option failed: %d", rc);
+	}
+	rc = coap_packet_append_payload_marker(&packet);
+	zassert_equal(rc, 0, "payload marker failed");
+	rc = coap_packet_append_payload(&packet, payload, (uint16_t)payload_length);
+	zassert_equal(rc, 0, "payload append failed");
+
+	zassert_true(dtls_client_known, "client address is not known");
+	rc = zsock_sendto(dtls_peer_socket, packet.data, packet.offset, 0,
+			  (const struct net_sockaddr *)&dtls_client_address, dtls_client_length);
+	zassert_true(rc >= 0, "sendto failed: %d", rc);
+}
+
+ZTEST(sirena_lwm2m_dtls, test_firmware_package_multi_block_over_secure_binding)
+{
+	uint8_t block0[] = {0x01, 0x02, 0x03, 0x04};
+	uint8_t block1[] = {0x05, 0x06, 0x07};
+	uint8_t block2[] = {0x08, 0x09};
+	uint8_t expected[] = {0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09};
+	int64_t state = 0;
+	size_t length;
+	int rc;
+
+	struct sirena_lwm2m_firmware_update_callbacks cbs = {0};
+	cbs.begin = dtls_firmware_begin_cb;
+	cbs.chunk = dtls_firmware_chunk_cb;
+
+	rc = sirena_lwm2m_firmware_update_register(&cbs, NULL);
+	zassert_equal(rc, 0, "register failed");
+
+	dtls_firmware_received_length = 0U;
+	memset(dtls_firmware_received, 0, sizeof(dtls_firmware_received));
+	dtls_firmware_total = 0U;
+
+	provision_psk(dtls_uri, PEER_PSK_IDENTITY, sizeof(PEER_PSK_IDENTITY) - 1U, PEER_PSK_KEY,
+		      sizeof(PEER_PSK_KEY) - 1U);
+
+	rc = sirena_lwm2m_transport_start();
+	zassert_equal(rc, 0, "transport start failed: %d", rc);
+
+	rc = sirena_lwm2m_transport_register();
+	zassert_equal(rc, 0, "register failed: %d", rc);
+
+	zassert_true(dtls_client_known, "client never registered");
+
+	dtls_peer_send_block(0U, true, block0, sizeof(block0), sizeof(expected), true, 0U);
+	k_msleep(200);
+
+	length = sizeof(state);
+	rc = sirena_lwm2m_get(5U, 0U, SIRENA_LWM2M_FIRMWARE_UPDATE_STATE_RESOURCE, &state, &length);
+	zassert_equal(rc, 0, "state read failed");
+	zassert_equal(state, SIRENA_LWM2M_FIRMWARE_UPDATE_STATE_DOWNLOADING, "state not downloading");
+
+	dtls_peer_send_block(1U, true, block1, sizeof(block1), sizeof(expected), false, 0U);
+	k_msleep(200);
+
+	dtls_peer_send_block(2U, false, block2, sizeof(block2), sizeof(expected), false, 0U);
+	k_msleep(300);
+
+	zassert_equal(dtls_firmware_received_length, sizeof(expected), "reassembled length mismatch");
+	zassert_mem_equal(dtls_firmware_received, expected, sizeof(expected), "reassembled bytes mismatch");
+	zassert_equal(dtls_firmware_total, sizeof(expected), "begin total size mismatch");
+
+	length = sizeof(state);
+	rc = sirena_lwm2m_get(5U, 0U, SIRENA_LWM2M_FIRMWARE_UPDATE_STATE_RESOURCE, &state, &length);
+	zassert_equal(rc, 0, "state read failed");
+	zassert_equal(state, SIRENA_LWM2M_FIRMWARE_UPDATE_STATE_DOWNLOADED, "state not downloaded");
+}
+
+#endif
