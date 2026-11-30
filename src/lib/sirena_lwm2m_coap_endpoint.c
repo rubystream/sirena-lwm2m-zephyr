@@ -1,5 +1,8 @@
 #include "sirena_lwm2m_coap_endpoint.h"
 #include <sirena/lwm2m/protocol.h>
+#ifdef CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL
+#include <sirena/lwm2m/firmware_update.h>
+#endif
 #include <sirena/lwm2m/codec.h>
 #include <zephyr/kernel.h>
 #include <sirena/lwm2m/object_registry.h>
@@ -351,6 +354,9 @@ static void endpoint_handle_request(struct coap_packet *packet, const struct net
     uint8_t request_type = coap_header_get_type(packet);
     uint8_t response_type;
     int content_format;
+    bool block1_more = false;
+    uint32_t block1_num = 0U;
+    int block1_raw = -1;
     struct sirena_lwm2m_resource_attributes request_attributes = {0};
     bool write_attributes = false;
     bool unknown_query = false;
@@ -426,6 +432,12 @@ static void endpoint_handle_request(struct coap_packet *packet, const struct net
     observe = coap_get_option_int(packet, COAP_OPTION_OBSERVE);
     content_format = coap_get_option_int(packet, COAP_OPTION_CONTENT_FORMAT);
     payload = coap_packet_get_payload(packet, &payload_length);
+    block1_raw = coap_get_option_int(packet, COAP_OPTION_BLOCK1);
+    if (block1_raw >= 0) {
+        if (coap_get_block1_option(packet, &block1_more, &block1_num) < 0) {
+            block1_raw = -1;
+        }
+    }
 
     {
         struct coap_option query_options[SIRENA_LWM2M_COAP_OPTIONS];
@@ -616,6 +628,45 @@ static void endpoint_handle_request(struct coap_packet *packet, const struct net
                                     peer_length);
         return;
     }
+
+#ifdef CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL
+    if (coap_header_get_code(packet) == COAP_METHOD_PUT && path[0] == 5U &&
+        path_count >= 3U && path[2] == SIRENA_LWM2M_FIRMWARE_UPDATE_PACKAGE_RESOURCE &&
+        block1_raw >= 0) {
+        size_t total_size = 0U;
+        int size1 = coap_get_option_int(packet, COAP_OPTION_SIZE1);
+
+        if (size1 >= 0) {
+            total_size = (size_t)size1;
+        }
+
+        if (block1_num == 0U) {
+            (void)sirena_lwm2m_firmware_update_transfer_start(total_size);
+        }
+
+        (void)sirena_lwm2m_firmware_update_transfer_block(payload, payload_length, block1_more);
+
+        if (block1_more) {
+            struct coap_packet continue_response;
+
+            if (coap_packet_init(&continue_response, send_buffer, sizeof(send_buffer),
+                                 COAP_VERSION_1, response_type, token_length, token,
+                                 COAP_RESPONSE_CODE_CONTINUE, response_message_id) == 0) {
+                (void)coap_append_option_int(&continue_response, COAP_OPTION_BLOCK1,
+                                             (unsigned int)block1_raw);
+                (void)zsock_sendto(endpoint_socket, continue_response.data, continue_response.offset,
+                                   0, peer, peer_length);
+            }
+            return;
+        }
+
+        (void)sirena_lwm2m_firmware_update_transfer_end();
+        (void)endpoint_send_message(response_type, response_message_id, token_length, token,
+                                    COAP_RESPONSE_CODE_CHANGED, false, 0U, -1, NULL, 0U, peer,
+                                    peer_length);
+        return;
+    }
+#endif
 
     (void)sirena_lwm2m_protocol_execute(&protocol_request, &protocol_response);
 

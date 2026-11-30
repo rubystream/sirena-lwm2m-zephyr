@@ -113,4 +113,21 @@ int sirena_lwm2m_firmware_update_set_package_info(const char *name, const char *
  */
 int sirena_lwm2m_firmware_update_report_result(enum sirena_lwm2m_firmware_update_result result);
 
+/**
+ * Multi-block transfer API driven by the CoAP endpoint. The module never
+ * stores the image: it hands every block to the application as it arrives.
+ *
+ * transfer_start moves the state to DOWNLOADING and fires begin with the
+ * total size.
+ * transfer_block fires chunk with the bytes of one block.
+ * transfer_end fires complete and moves the state to DOWNLOADED.
+ *
+ * A single-message write of resource 0 is start -> block (more = false)
+ * -> end.
+ */
+int sirena_lwm2m_firmware_update_transfer_start(size_t total_size);
+int sirena_lwm2m_firmware_update_transfer_block(const void *data, size_t length, bool more);
+int sirena_lwm2m_firmware_update_transfer_end(void);
+
 #endif
+

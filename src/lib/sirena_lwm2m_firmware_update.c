@@ -3,6 +3,7 @@
 #include <zephyr/sys/util.h>
 #include <string.h>
 #include <errno.h>
+#include <stdbool.h>
 
 struct sirena_lwm2m_firmware_update_package {
     char uri[CONFIG_SIRENA_LWM2M_FIRMWARE_PACKAGE_URI_MAX + 1U];
@@ -33,13 +34,33 @@ static int package_write(uint16_t object_id, uint16_t instance_id, uint16_t reso
         return 0;
     }
 
+    (void)sirena_lwm2m_firmware_update_transfer_start(length);
+    (void)sirena_lwm2m_firmware_update_transfer_block(buffer, length, false);
+    (void)sirena_lwm2m_firmware_update_transfer_end();
+    return 0;
+}
+
+int sirena_lwm2m_firmware_update_transfer_start(size_t total_size)
+{
     firmware_state = SIRENA_LWM2M_FIRMWARE_UPDATE_STATE_DOWNLOADING;
     if (callbacks != NULL && callbacks->begin != NULL) {
-        callbacks->begin(length, callback_user_data);
+        callbacks->begin(total_size, callback_user_data);
     }
+    return 0;
+}
+
+int sirena_lwm2m_firmware_update_transfer_block(const void *data, size_t length, bool more)
+{
+    (void)more;
+
     if (callbacks != NULL && callbacks->chunk != NULL) {
-        callbacks->chunk(buffer, length, callback_user_data);
+        callbacks->chunk(data, length, callback_user_data);
     }
+    return 0;
+}
+
+int sirena_lwm2m_firmware_update_transfer_end(void)
+{
     if (callbacks != NULL && callbacks->complete != NULL) {
         callbacks->complete(callback_user_data);
     }
