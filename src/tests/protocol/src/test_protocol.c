@@ -2175,7 +2175,6 @@ ZTEST(sirena_lwm2m_protocol, test_firmware_package_multi_block)
     uint8_t expected[2U * PEER_FIRMWARE_BLOCK_SIZE + sizeof(block2)];
     int64_t state = 0;
     size_t length;
-    size_t i;
     int rc;
 
     struct sirena_lwm2m_firmware_update_callbacks cbs = {0};
@@ -2410,7 +2409,6 @@ ZTEST(sirena_lwm2m_protocol, test_firmware_package_second_transfer_refused)
     uint8_t expected[2U * PEER_FIRMWARE_BLOCK_SIZE + sizeof(block2)];
     int64_t state = 0;
     size_t length;
-    size_t i;
     int rc;
 
     struct sirena_lwm2m_firmware_update_callbacks cbs = {0};
@@ -2585,8 +2583,6 @@ ZTEST(sirena_lwm2m_protocol, test_firmware_package_plain_write_during_transfer)
     uint8_t block1[PEER_FIRMWARE_BLOCK_SIZE];
     uint8_t tail[] = {0x08, 0x09, 0x0A};
     uint8_t payload[] = {0xAA, 0xBB};
-    int64_t state = 0;
-    size_t length;
     size_t i;
     int rc;
 
