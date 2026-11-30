@@ -93,8 +93,9 @@ config SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL
 	  Enables the optional LwM2M Firmware Update object. The client
 	  carries the object and forwards a server-written package to the
 	  application through the firmware update callback contract.
-	  Requires a CoAP-style transport; the MQTT binding never
-	  registers the object.
+	  Requires a CoAP-style transport; the object belongs to the CoAP
+	  and DTLS bindings and the MQTT registration payload never
+	  advertises it.
 
 config SIRENA_LWM2M_LWM2M_VERSION
 	string "LwM2M version the client announces in the registration"
@@ -149,21 +150,33 @@ config SIRENA_LWM2M_DEVICE_STRING_MAX
 
 config SIRENA_LWM2M_FIRMWARE_PACKAGE_URI_MAX
 	int "Maximum length of the Firmware Update package URI"
-	default 128
-	range 16 512
+	default 32
+	range 8 SIRENA_LWM2M_PROTOCOL_VALUE_MAX
 	depends on SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL
+	help
+	  Size of the buffer that holds the stored package URI. The limit
+	  stays within the protocol value limit, because the server reads
+	  the resource back over the wire.
 
 config SIRENA_LWM2M_FIRMWARE_PACKAGE_NAME_MAX
 	int "Maximum length of the Firmware Update package name"
-	default 64
-	range 8 512
+	default 32
+	range 8 SIRENA_LWM2M_PROTOCOL_VALUE_MAX
 	depends on SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL
+	help
+	  Size of the buffer that holds the package name the application
+	  supplies. The limit stays within the protocol value limit,
+	  because the server reads the resource back over the wire.
 
 config SIRENA_LWM2M_FIRMWARE_PACKAGE_VERSION_MAX
 	int "Maximum length of the Firmware Update package version"
-	default 64
-	range 8 512
+	default 32
+	range 8 SIRENA_LWM2M_PROTOCOL_VALUE_MAX
 	depends on SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL
+	help
+	  Size of the buffer that holds the package version the
+	  application supplies. The limit stays within the protocol value
+	  limit, because the server reads the resource back over the wire.
 
 config SIRENA_LWM2M_ENGINE_QUEUE_SIZE
 	int "Maximum number of queued engine requests"

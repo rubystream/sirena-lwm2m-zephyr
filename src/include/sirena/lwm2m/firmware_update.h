@@ -20,11 +20,14 @@
  *
  * Default n, depends on SIRENA_LWM2M_TRANSPORT_COAP || SIRENA_LWM2M_TRANSPORT_DTLS.
  * The module is compiled and the object is registered only when it is enabled.
- * The MQTT binding never registers the object.
+ * The object belongs to the CoAP and DTLS bindings; the MQTT registration
+ * payload never advertises it.
  */
 
 /**
  * Firmware Update State values (resource 3, read only).
+ * UPDATING belongs to the installation flow, which arrives with the outcome
+ * reporting; the module asks the application to install and does not track it.
  */
 enum sirena_lwm2m_firmware_update_state {
     SIRENA_LWM2M_FIRMWARE_UPDATE_STATE_IDLE = 0,
@@ -71,7 +74,9 @@ enum sirena_lwm2m_firmware_update_delivery_method {
  * chunk: carries the bytes of one piece of the package. The buffer is only valid
  *        for the duration of the callback (it points into the CoAP payload, the
  *        application must copy what it needs).
- * complete: fires when the package has been received in full.
+ * complete: fires when the package has been received in full. The module serves
+ *        a package in a single write, so the callback fires at the end of that
+ *        write.
  * install: fires when the server executes the Update resource and asks the
  *          application to install.
  *

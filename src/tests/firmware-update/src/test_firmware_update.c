@@ -6,6 +6,10 @@
 #include <string.h>
 #include <errno.h>
 
+#define EVENT_BEGIN 0
+#define EVENT_CHUNK 1
+#define EVENT_COMPLETE 2
+
 static int event_sequence[8];
 static size_t event_count;
 static size_t begin_size_seen;
@@ -29,7 +33,7 @@ static void sequence_begin_cb(size_t total_size, void *user_data)
 {
     ARG_UNUSED(user_data);
     begin_size_seen = total_size;
-    event_sequence[event_count++] = 0;
+    event_sequence[event_count++] = EVENT_BEGIN;
 }
 
 static void sequence_chunk_cb(const void *data, size_t length, void *user_data)
@@ -37,13 +41,13 @@ static void sequence_chunk_cb(const void *data, size_t length, void *user_data)
     ARG_UNUSED(data);
     ARG_UNUSED(length);
     ARG_UNUSED(user_data);
-    event_sequence[event_count++] = 1;
+    event_sequence[event_count++] = EVENT_CHUNK;
 }
 
 static void sequence_complete_cb(void *user_data)
 {
     ARG_UNUSED(user_data);
-    event_sequence[event_count++] = 2;
+    event_sequence[event_count++] = EVENT_COMPLETE;
 }
 
 static int install_calls;
@@ -79,7 +83,7 @@ ZTEST(sirena_lwm2m_firmware_update, test_resource_values)
     length = sizeof(integer);
     rc = sirena_lwm2m_get(5U, 0U, SIRENA_LWM2M_FIRMWARE_UPDATE_RESULT_RESOURCE, &integer, &length);
     zassert_equal(rc, 0, "result read failed");
-    zassert_equal(integer, 0, "result mismatch");
+    zassert_equal(integer, SIRENA_LWM2M_FIRMWARE_UPDATE_RESULT_NONE, "result mismatch");
 
     length = sizeof(integer);
     rc = sirena_lwm2m_get(5U, 0U, SIRENA_LWM2M_FIRMWARE_UPDATE_DELIVERY_METHOD_RESOURCE, &integer, &length);
@@ -153,7 +157,7 @@ ZTEST(sirena_lwm2m_firmware_update, test_empty_write_resets)
     size_t length;
     int rc;
 
-    rc = sirena_lwm2m_firmware_update_report_result(7);
+    rc = sirena_lwm2m_firmware_update_report_result(SIRENA_LWM2M_FIRMWARE_UPDATE_RESULT_INVALID_VERSION);
     zassert_equal(rc, 0, "report failed");
 
     rc = sirena_lwm2m_set(5U, 0U, SIRENA_LWM2M_FIRMWARE_UPDATE_PACKAGE_RESOURCE, payload, strlen(payload));
@@ -170,7 +174,7 @@ ZTEST(sirena_lwm2m_firmware_update, test_empty_write_resets)
     length = sizeof(result);
     rc = sirena_lwm2m_get(5U, 0U, SIRENA_LWM2M_FIRMWARE_UPDATE_RESULT_RESOURCE, &result, &length);
     zassert_equal(rc, 0, "result read failed");
-    zassert_equal(result, 0, "result not cleared");
+    zassert_equal(result, SIRENA_LWM2M_FIRMWARE_UPDATE_RESULT_NONE, "result not cleared");
 }
 
 ZTEST(sirena_lwm2m_firmware_update, test_report_result)
@@ -179,13 +183,13 @@ ZTEST(sirena_lwm2m_firmware_update, test_report_result)
     size_t length;
     int rc;
 
-    rc = sirena_lwm2m_firmware_update_report_result(4);
+    rc = sirena_lwm2m_firmware_update_report_result(SIRENA_LWM2M_FIRMWARE_UPDATE_RESULT_INVALID_SIGNATURE);
     zassert_equal(rc, 0, "report failed");
 
     length = sizeof(result);
     rc = sirena_lwm2m_get(5U, 0U, SIRENA_LWM2M_FIRMWARE_UPDATE_RESULT_RESOURCE, &result, &length);
     zassert_equal(rc, 0, "result read failed");
-    zassert_equal(result, 4, "result mismatch");
+    zassert_equal(result, SIRENA_LWM2M_FIRMWARE_UPDATE_RESULT_INVALID_SIGNATURE, "result mismatch");
 }
 
 ZTEST(sirena_lwm2m_firmware_update, test_firmware_update_object_enabled)
@@ -200,9 +204,22 @@ ZTEST(sirena_lwm2m_firmware_update, test_registration_payload)
     size_t length = 0;
     int rc;
 
-    rc = sirena_lwm2m_link_format_objects(buffer, sizeof(buffer), &length);
+    rc = sirena_lwm2m_link_format_objects(buffer, sizeof(buffer), &length,
+                                          SIRENA_LWM2M_LINK_FORMAT_NO_EXCLUSION);
     zassert_equal(rc, 0, "link format failed");
     zassert_not_null(strstr(buffer, "</5/0>"), "firmware object missing");
+}
+
+ZTEST(sirena_lwm2m_firmware_update, test_registration_payload_excludes_the_object)
+{
+    char buffer[256];
+    size_t length = 0U;
+    int rc;
+
+    rc = sirena_lwm2m_link_format_objects(buffer, sizeof(buffer), &length,
+                                          SIRENA_LWM2M_FIRMWARE_UPDATE_OBJECT_ID);
+    zassert_equal(rc, 0, "link format failed");
+    zassert_is_null(strstr(buffer, "</5/0>"), "an excluded object must not be advertised");
 }
 
 
@@ -254,9 +271,9 @@ ZTEST(sirena_lwm2m_firmware_update, test_callback_sequence)
     zassert_equal(rc, 0, "package write failed");
 
     zassert_equal(event_count, 3U, "unexpected event count");
-    zassert_equal(event_sequence[0], 0, "begin not first");
-    zassert_equal(event_sequence[1], 1, "chunk not second");
-    zassert_equal(event_sequence[2], 2, "complete not last");
+    zassert_equal(event_sequence[0], EVENT_BEGIN, "begin not first");
+    zassert_equal(event_sequence[1], EVENT_CHUNK, "chunk not second");
+    zassert_equal(event_sequence[2], EVENT_COMPLETE, "complete not last");
     zassert_equal(begin_size_seen, strlen(payload), "begin size mismatch");
 }
 
