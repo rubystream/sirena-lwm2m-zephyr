@@ -6,6 +6,8 @@
 #include <string.h>
 #include <errno.h>
 
+static struct sirena_lwm2m_firmware_update_callbacks firmware_callbacks;
+
 #define EVENT_BEGIN 0
 #define EVENT_CHUNK 1
 #define EVENT_COMPLETE 2
@@ -225,17 +227,17 @@ ZTEST(sirena_lwm2m_firmware_update, test_registration_payload_excludes_the_objec
 
 ZTEST(sirena_lwm2m_firmware_update, test_state_while_transfer_runs)
 {
-    struct sirena_lwm2m_firmware_update_callbacks cbs = {0};
+    memset(&firmware_callbacks, 0, sizeof(firmware_callbacks));
     const char *payload = "abcd";
     int64_t state;
     size_t length;
     int rc;
 
-    cbs.chunk = reading_chunk_cb;
+    firmware_callbacks.chunk = reading_chunk_cb;
     chunk_state_rc = -1;
     chunk_state_value = -1;
 
-    rc = sirena_lwm2m_firmware_update_register(&cbs, NULL);
+    rc = sirena_lwm2m_firmware_update_register(&firmware_callbacks, NULL);
     zassert_equal(rc, 0, "register failed");
 
     rc = sirena_lwm2m_set(5U, 0U, SIRENA_LWM2M_FIRMWARE_UPDATE_PACKAGE_RESOURCE, payload, strlen(payload));
@@ -253,18 +255,18 @@ ZTEST(sirena_lwm2m_firmware_update, test_state_while_transfer_runs)
 
 ZTEST(sirena_lwm2m_firmware_update, test_callback_sequence)
 {
-    struct sirena_lwm2m_firmware_update_callbacks cbs = {0};
+    memset(&firmware_callbacks, 0, sizeof(firmware_callbacks));
     const char *payload = "abcd";
     int rc;
 
     event_count = 0U;
     begin_size_seen = 0U;
 
-    cbs.begin = sequence_begin_cb;
-    cbs.chunk = sequence_chunk_cb;
-    cbs.complete = sequence_complete_cb;
+    firmware_callbacks.begin = sequence_begin_cb;
+    firmware_callbacks.chunk = sequence_chunk_cb;
+    firmware_callbacks.complete = sequence_complete_cb;
 
-    rc = sirena_lwm2m_firmware_update_register(&cbs, NULL);
+    rc = sirena_lwm2m_firmware_update_register(&firmware_callbacks, NULL);
     zassert_equal(rc, 0, "register failed");
 
     rc = sirena_lwm2m_set(5U, 0U, SIRENA_LWM2M_FIRMWARE_UPDATE_PACKAGE_RESOURCE, payload, strlen(payload));
@@ -329,13 +331,13 @@ ZTEST(sirena_lwm2m_firmware_update, test_access_modes)
 
 ZTEST(sirena_lwm2m_firmware_update, test_execute_invokes_install)
 {
-    struct sirena_lwm2m_firmware_update_callbacks cbs = {0};
+    memset(&firmware_callbacks, 0, sizeof(firmware_callbacks));
     int rc;
 
     install_calls = 0;
-    cbs.install = install_cb;
+    firmware_callbacks.install = install_cb;
 
-    rc = sirena_lwm2m_firmware_update_register(&cbs, NULL);
+    rc = sirena_lwm2m_firmware_update_register(&firmware_callbacks, NULL);
     zassert_equal(rc, 0, "register failed");
 
     rc = sirena_lwm2m_execute(5U, 0U, SIRENA_LWM2M_FIRMWARE_UPDATE_UPDATE_RESOURCE, NULL, 0U);

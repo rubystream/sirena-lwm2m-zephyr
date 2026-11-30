@@ -55,13 +55,18 @@ static int package_write(uint16_t object_id, uint16_t instance_id, uint16_t reso
     return 0;
 }
 
+static void firmware_transfer_clear(void)
+{
+    firmware_transfer_received_bytes = 0U;
+    firmware_transfer_total_size = 0U;
+    firmware_transfer_in_progress = false;
+}
+
 static void firmware_transfer_abort(enum sirena_lwm2m_firmware_update_result result)
 {
     firmware_state = SIRENA_LWM2M_FIRMWARE_UPDATE_STATE_IDLE;
     firmware_result = result;
-    firmware_transfer_received_bytes = 0U;
-    firmware_transfer_total_size = 0U;
-    firmware_transfer_in_progress = false;
+    firmware_transfer_clear();
     if (callbacks != NULL && callbacks->fail != NULL) {
         callbacks->fail(result, callback_user_data);
     }
@@ -69,11 +74,15 @@ static void firmware_transfer_abort(enum sirena_lwm2m_firmware_update_result res
 
 int sirena_lwm2m_firmware_update_reset(void)
 {
+    bool abandoned = firmware_transfer_in_progress;
+
     firmware_state = SIRENA_LWM2M_FIRMWARE_UPDATE_STATE_IDLE;
-    firmware_result = SIRENA_LWM2M_FIRMWARE_UPDATE_RESULT_NONE;
-    firmware_transfer_received_bytes = 0U;
-    firmware_transfer_total_size = 0U;
-    firmware_transfer_in_progress = false;
+    firmware_result = abandoned ? SIRENA_LWM2M_FIRMWARE_UPDATE_RESULT_INVALID_PACKAGE
+                                : SIRENA_LWM2M_FIRMWARE_UPDATE_RESULT_NONE;
+    firmware_transfer_clear();
+    if (abandoned && callbacks != NULL && callbacks->fail != NULL) {
+        callbacks->fail(firmware_result, callback_user_data);
+    }
     return 0;
 }
 
@@ -102,7 +111,7 @@ int sirena_lwm2m_firmware_update_transfer_block(const void *data, size_t length)
 {
     size_t next_total;
 
-    if (!firmware_transfer_in_progress || firmware_state != SIRENA_LWM2M_FIRMWARE_UPDATE_STATE_DOWNLOADING) {
+    if (!firmware_transfer_in_progress) {
         return -EINVAL;
     }
 
@@ -121,7 +130,7 @@ int sirena_lwm2m_firmware_update_transfer_block(const void *data, size_t length)
 
 int sirena_lwm2m_firmware_update_transfer_end(void)
 {
-    if (!firmware_transfer_in_progress || firmware_state != SIRENA_LWM2M_FIRMWARE_UPDATE_STATE_DOWNLOADING) {
+    if (!firmware_transfer_in_progress) {
         return -EINVAL;
     }
 
@@ -135,9 +144,7 @@ int sirena_lwm2m_firmware_update_transfer_end(void)
         callbacks->complete(callback_user_data);
     }
     firmware_state = SIRENA_LWM2M_FIRMWARE_UPDATE_STATE_DOWNLOADED;
-    firmware_transfer_in_progress = false;
-    firmware_transfer_received_bytes = 0U;
-    firmware_transfer_total_size = 0U;
+    firmware_transfer_clear();
     return 0;
 }
 
@@ -287,9 +294,7 @@ int sirena_lwm2m_firmware_update_init(void)
     memset(&package, 0, sizeof(package));
     callbacks = NULL;
     callback_user_data = NULL;
-    firmware_transfer_received_bytes = 0U;
-    firmware_transfer_total_size = 0U;
-    firmware_transfer_in_progress = false;
+    firmware_transfer_clear();
 
     rc = sirena_lwm2m_register_object(SIRENA_LWM2M_FIRMWARE_UPDATE_OBJECT_ID, false);
     if (rc != 0) {

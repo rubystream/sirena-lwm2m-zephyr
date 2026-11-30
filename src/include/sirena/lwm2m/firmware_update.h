@@ -124,8 +124,9 @@ int sirena_lwm2m_firmware_update_report_result(enum sirena_lwm2m_firmware_update
 /**
  * Resets the state machine to idle and clears the Update Result resource, so
  * that an abandoned package cannot be installed later. A transfer that is in
- * flight is abandoned. The server triggers the reset with an empty write of
- * the package resource.
+ * flight is abandoned: the application is told through the fail callback, and
+ * the Update Result resource reads invalid package. The server triggers the
+ * reset with an empty write of the package resource.
  */
 int sirena_lwm2m_firmware_update_reset(void);
 
@@ -134,7 +135,9 @@ int sirena_lwm2m_firmware_update_reset(void);
  * stores the image: it hands every block to the application as it arrives.
  *
  * transfer_start moves the state to DOWNLOADING and fires begin with the
- * total size. It returns -EBUSY when a transfer is already in flight,
+ * total size. A total size of zero means that the server did not announce
+ * one, and the client cannot tell a truncated package from a complete one in
+ * that case. It returns -EBUSY when a transfer is already in flight,
  * -ENOSPC when the announced size crosses CONFIG_SIRENA_LWM2M_FIRMWARE_PACKAGE_SIZE_MAX.
  * transfer_block fires chunk with the bytes of one block and returns -ENOSPC when the
  * running total crosses the cap, -EINVAL when no transfer is in flight.
@@ -142,10 +145,10 @@ int sirena_lwm2m_firmware_update_reset(void);
  * -EINVAL (and reports an invalid package failure) when the received bytes do
  * not match the announced size.
  *
- * Every failure resets the module to idle, sets the Update Result resource and
- * notifies the application through the fail callback exactly once. A transfer
- * is in flight from transfer_start until transfer_end or a failure, so
- * transfers after a completed one remain possible.
+ * Every aborted transfer resets the module to idle, sets the Update Result
+ * resource and notifies the application through the fail callback exactly
+ * once. A transfer is in flight from transfer_start until transfer_end or a
+ * failure, so transfers after a completed one remain possible.
  *
  * A single-message write of resource 0 is start -> block (more = false)
  * -> end.
