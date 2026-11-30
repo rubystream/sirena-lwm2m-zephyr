@@ -50,7 +50,7 @@ Resources registered only when the matching Kconfig symbol is enabled:
 | `CONFIG_SIRENA_LWM2M_OBJECT_SECURITY_OPTIONAL` | Security (0) | 6, 7, 8, 9, 11, 12, 13, 14, 15, 17, 22, 23, 24, 26, 28, 29, 30 |
 | `CONFIG_SIRENA_LWM2M_OBJECT_SERVER_OPTIONAL` | Server (1) | 2, 3, 4, 5 |
 | `CONFIG_SIRENA_LWM2M_OBJECT_DEVICE_OPTIONAL` | Device (3) | 5, 9, 10, 12, 13, 14, 15, 20, 21 |
-| `CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL` | Firmware Update (5) | 0 (Package, Opaque, W), 1 (Package URI, String, RW), 2 (Update, execute), 3 (State, Integer, R), 5 (Result, Integer, R), 6 (Package Name, String, R), 7 (Package Version, String, R), 9 (Delivery Method, Integer, R - push only) |
+| `CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL` | Firmware Update (5) | 0, 1, 2, 3, 5, 6, 7, 9 — see [Firmware Update object](#firmware-update-object-5) |
 
 Device 13 Current Time is stored as `SIRENA_LWM2M_VALUE_INTEGER` holding seconds
 since the Unix epoch.
@@ -280,8 +280,8 @@ registered only when `CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL` is
 enabled, which requires a CoAP-style transport
 (`CONFIG_SIRENA_LWM2M_TRANSPORT_COAP` or
 `CONFIG_SIRENA_LWM2M_TRANSPORT_DTLS`). The object belongs to the CoAP and
-DTLS bindings: the MQTT registration payload never advertises it, so an MQTT
-server never sees the object. The public header is
+DTLS bindings: the MQTT registration payload never advertises it. The public
+header is
 `src/include/sirena/lwm2m/firmware_update.h` and the implementation is
 `src/lib/sirena_lwm2m_firmware_update.c`.
 
@@ -315,7 +315,8 @@ enabled, all on instance 0:
 
 ### OMNA values
 
-State (resource 3): `0` idle, `1` downloading, `2` downloaded, `3` updating.
+State (resource 3): `0` `IDLE`, `1` `DOWNLOADING`, `2` `DOWNLOADED`, `3`
+`UPDATING`.
 
 Result (resource 5): `0` no error / initial, `1` not enough storage space,
 `2` out of memory, `3` invalid package type, `4` invalid signature,
@@ -425,17 +426,18 @@ A failure returns the state to idle with a result code. An empty write of the
 package resource resets the state machine to idle: it clears the result, or
 reports the invalid package when it abandons a transfer that was in flight.
 
-1. The server reads the State resource and gets the idle state `0`.
+1. The server reads the State resource and gets the state `IDLE`.
 2. The server writes the package to resource 0.
-3. The state moves to downloading (`1`) while the transfer runs, and the module
-   notifies the application through `begin` and `chunk`.
-4. When the package has been received in full the state moves to downloaded
-   (`2`) and the module calls `complete`.
-5. The server executes resource 2 (Update). The state moves to updating (`3`)
-   and the module calls `install` with the stored package name and version.
+3. The state moves to `DOWNLOADING` (`1`) while the transfer runs, and the
+   module notifies the application through `begin` and `chunk`.
+4. When the package has been received in full the state moves to
+   `DOWNLOADED` (`2`) and the module calls `complete`.
+5. The server executes resource 2 (Update). The state moves to `UPDATING`
+   (`3`) and the module calls `install` with the stored package name and
+   version.
 6. The application validates and installs, then calls
-   `sirena_lwm2m_firmware_update_report_result()`; the state returns to idle
-   (`0`) and the result is stored.
+   `sirena_lwm2m_firmware_update_report_result()`; the state returns to
+   `IDLE` (`0`) and the result is stored.
 7. The server reads the result and the state back.
 
 The module never publishes the State itself. An application that wants the
@@ -463,9 +465,9 @@ that the server sees a transition while it runs.
   a block plus the CoAP header always fits the message buffer. A larger block
   is refused with an error response instead of being silently dropped.
 - A package that fits into one message needs no block: the server writes it
-  in a single request. The codec bounds such a write by
-  `CONFIG_SIRENA_LWM2M_CODEC_MAX_VALUE_SIZE`, so the size cap is reachable
-  only through blocks.
+  in a single request. Such a write is bounded by the CoAP message buffer,
+  `CONFIG_SIRENA_LWM2M_COAP_MESSAGE_MAX`, so with the default size cap of
+  `256` the cap is already reachable in a single message.
 - The block-wise reception lives in the CoAP endpoint,
   `src/lib/sirena_lwm2m_coap_endpoint.c`. The protocol core stays transport
   neutral and knows nothing of blocks. See
@@ -476,16 +478,20 @@ that the server sees a transition while it runs.
 - No pull mode and no HTTP fetcher. The Package URI is stored and read back
   only.
 - No firmware over MQTT. The Firmware Update object belongs to the CoAP and
-  DTLS bindings; the MQTT registration payload never advertises it, so an
-  MQTT server never sees the object. The MQTT binding has no block-wise
-  transfer of large payloads at all.
+  DTLS bindings; the MQTT registration payload never advertises it. The MQTT
+  binding has no block-wise transfer of large payloads at all.
 - No flash access in the module, no image storage and no reboot. The
   application owns the bytes, the storage, the validation, the installation and
   the restart.
+
 ### Configuration
 
 The Firmware Update buffers and limits come from Kconfig as well; the
-[Storage](#storage) table of this guide lists them with their defaults.
+[Storage](#storage) table of this guide lists them with their defaults. The
+package URI, name and version are bounded by
+`CONFIG_SIRENA_LWM2M_PROTOCOL_VALUE_MAX`, the size cap runs from 1 to
+65536 bytes, and the block size runs from 16 to
+`CONFIG_SIRENA_LWM2M_COAP_MESSAGE_MAX`.
 
 `sirena_lwm2m_firmware_update_init()` is called by
 `sirena_lwm2m_objects_init()`. It resets the module state, so the application

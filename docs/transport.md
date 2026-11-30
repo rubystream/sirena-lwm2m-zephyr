@@ -827,8 +827,7 @@ can match it.
 
 When `CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL` is enabled, the
 Firmware Update object belongs to the CoAP and DTLS bindings: the MQTT
-registration payload never advertises it, so an MQTT server never sees the
-object.
+registration payload never advertises it.
 
 The block-wise reception of a firmware package lives in the CoAP endpoint,
 `src/lib/sirena_lwm2m_coap_endpoint.c`, on writes to `/5/0/0`: it recognises
