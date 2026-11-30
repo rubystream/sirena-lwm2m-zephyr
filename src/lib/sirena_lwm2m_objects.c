@@ -466,10 +466,10 @@ static int resources_add(uint16_t object_id, uint16_t instance_id,
 int sirena_lwm2m_objects_init(void)
 {
     size_t i;
+    int rc;
 
     for (i = 0U; i < ARRAY_SIZE(object_definitions); ++i) {
         const struct sirena_lwm2m_object_definition *definition = &object_definitions[i];
-        int rc;
 
         rc = sirena_lwm2m_register_object(definition->object_id, false);
         if (rc != 0) {
@@ -488,8 +488,8 @@ int sirena_lwm2m_objects_init(void)
         }
     }
 
-#if IS_ENABLED(CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE) || IS_ENABLED(CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL)
-    int rc = sirena_lwm2m_firmware_update_init();
+#if IS_ENABLED(CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL)
+    rc = sirena_lwm2m_firmware_update_init();
     if (rc != 0) {
         return rc;
     }

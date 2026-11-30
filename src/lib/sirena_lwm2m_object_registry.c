@@ -65,7 +65,7 @@ bool sirena_lwm2m_object_enabled(uint16_t object_id)
     case 1:
     case 3:
         return true;
-#if IS_ENABLED(CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE) || IS_ENABLED(CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL)
+#if IS_ENABLED(CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL)
     case 5:
         return true;
 #endif

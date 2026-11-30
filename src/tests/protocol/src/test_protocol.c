@@ -10,6 +10,7 @@
 #include <sirena/lwm2m/coap.h>
 #include <sirena/lwm2m/object_registry.h>
 #include <sirena/lwm2m/objects.h>
+#include <sirena/lwm2m/firmware_update.h>
 #include <sirena/lwm2m/protocol.h>
 #include <sirena/lwm2m/transport.h>
 #include <errno.h>
@@ -2010,3 +2011,51 @@ ZTEST(sirena_lwm2m_protocol, test_write_composite_refuses_an_accept_list_without
     zassert_equal(rc, 0, "the stored value is not readable");
     zassert_equal(lifetime, PEER_LIFETIME, "a refused request must not write");
 }
+
+
+#if IS_ENABLED(CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL)
+static uint8_t firmware_received[64];
+static size_t firmware_received_length;
+
+static void firmware_chunk_cb(const void *data, size_t length, void *user_data)
+{
+    (void)user_data;
+
+    memcpy(firmware_received, data, length);
+    firmware_received_length = length;
+}
+
+ZTEST(sirena_lwm2m_protocol, test_firmware_package_write_reaches_application)
+{
+    uint8_t payload[] = {0x01, 0x02, 0x03, 0x04};
+    int64_t state = 0;
+    size_t length;
+    int rc;
+
+    struct sirena_lwm2m_firmware_update_callbacks cbs = {0};
+    cbs.chunk = firmware_chunk_cb;
+
+    rc = sirena_lwm2m_firmware_update_register(&cbs, NULL);
+    zassert_equal(rc, 0, "register failed");
+
+    rc = peer_register();
+    zassert_equal(rc, 0, "registration failed");
+
+    firmware_received_length = 0U;
+    memset(firmware_received, 0, sizeof(firmware_received));
+
+    rc = peer_request(COAP_METHOD_PUT, "/5/0/0", SIRENA_LWM2M_CF_OPAQUE, payload, sizeof(payload),
+                      NULL, 0U, -1, NULL);
+    zassert_equal(rc, 0, "write request failed: %d", rc);
+
+    zassert_equal(peer_capture.code, COAP_RESPONSE_CODE_CHANGED, "unexpected response code");
+
+    zassert_equal(firmware_received_length, sizeof(payload), "chunk length mismatch");
+    zassert_mem_equal(firmware_received, payload, sizeof(payload), "chunk bytes mismatch");
+
+    length = sizeof(state);
+    rc = sirena_lwm2m_get(5U, 0U, SIRENA_LWM2M_FIRMWARE_UPDATE_STATE_RESOURCE, &state, &length);
+    zassert_equal(rc, 0, "state read failed");
+    zassert_equal(state, SIRENA_LWM2M_FIRMWARE_UPDATE_STATE_DOWNLOADED, "state not downloaded");
+}
+#endif

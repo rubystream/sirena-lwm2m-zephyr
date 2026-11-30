@@ -4,14 +4,17 @@
 #include <string.h>
 #include <errno.h>
 
-static char package_uri[CONFIG_SIRENA_LWM2M_FIRMWARE_PACKAGE_URI_MAX + 1U];
-static size_t package_uri_length;
-static char package_name[CONFIG_SIRENA_LWM2M_FIRMWARE_PACKAGE_NAME_MAX + 1U];
-static size_t package_name_length;
-static char package_version[CONFIG_SIRENA_LWM2M_FIRMWARE_PACKAGE_VERSION_MAX + 1U];
-static size_t package_version_length;
+struct sirena_lwm2m_firmware_update_package {
+    char uri[CONFIG_SIRENA_LWM2M_FIRMWARE_PACKAGE_URI_MAX + 1U];
+    size_t uri_length;
+    char name[CONFIG_SIRENA_LWM2M_FIRMWARE_PACKAGE_NAME_MAX + 1U];
+    size_t name_length;
+    char version[CONFIG_SIRENA_LWM2M_FIRMWARE_PACKAGE_VERSION_MAX + 1U];
+    size_t version_length;
+};
 
-static int64_t firmware_state;
+static struct sirena_lwm2m_firmware_update_package package;
+static int64_t firmware_state = SIRENA_LWM2M_FIRMWARE_UPDATE_STATE_IDLE;
 static int64_t firmware_result = 0;
 static const struct sirena_lwm2m_firmware_update_callbacks *callbacks;
 static void *callback_user_data;
@@ -24,7 +27,13 @@ static int package_write(uint16_t object_id, uint16_t instance_id, uint16_t reso
     (void)resource_id;
     (void)user_data;
 
-    firmware_state = 1;
+    if (length == 0U) {
+        firmware_state = SIRENA_LWM2M_FIRMWARE_UPDATE_STATE_IDLE;
+        firmware_result = 0;
+        return 0;
+    }
+
+    firmware_state = SIRENA_LWM2M_FIRMWARE_UPDATE_STATE_DOWNLOADING;
     if (callbacks != NULL && callbacks->begin != NULL) {
         callbacks->begin(length, callback_user_data);
     }
@@ -34,7 +43,7 @@ static int package_write(uint16_t object_id, uint16_t instance_id, uint16_t reso
     if (callbacks != NULL && callbacks->complete != NULL) {
         callbacks->complete(callback_user_data);
     }
-    firmware_state = 2;
+    firmware_state = SIRENA_LWM2M_FIRMWARE_UPDATE_STATE_DOWNLOADED;
     return 0;
 }
 
@@ -64,7 +73,7 @@ static int uri_read(uint16_t object_id, uint16_t instance_id, uint16_t resource_
     (void)instance_id;
     (void)resource_id;
     (void)user_data;
-    return string_read_buffer(package_uri, package_uri_length, buffer, length);
+    return string_read_buffer(package.uri, package.uri_length, buffer, length);
 }
 
 static int uri_write(uint16_t object_id, uint16_t instance_id, uint16_t resource_id,
@@ -81,9 +90,9 @@ static int uri_write(uint16_t object_id, uint16_t instance_id, uint16_t resource
     if (length > 0U && buffer == NULL) {
         return -EINVAL;
     }
-    memcpy(package_uri, buffer, length);
-    package_uri[length] = '\0';
-    package_uri_length = length;
+    memcpy(package.uri, buffer, length);
+    package.uri[length] = '\0';
+    package.uri_length = length;
     return 0;
 }
 
@@ -128,7 +137,7 @@ static int name_read(uint16_t object_id, uint16_t instance_id, uint16_t resource
     (void)instance_id;
     (void)resource_id;
     (void)user_data;
-    return string_read_buffer(package_name, package_name_length, buffer, length);
+    return string_read_buffer(package.name, package.name_length, buffer, length);
 }
 
 static int version_read(uint16_t object_id, uint16_t instance_id, uint16_t resource_id,
@@ -138,19 +147,17 @@ static int version_read(uint16_t object_id, uint16_t instance_id, uint16_t resou
     (void)instance_id;
     (void)resource_id;
     (void)user_data;
-    return string_read_buffer(package_version, package_version_length, buffer, length);
+    return string_read_buffer(package.version, package.version_length, buffer, length);
 }
 
 static int delivery_read(uint16_t object_id, uint16_t instance_id, uint16_t resource_id,
                         void *user_data, void *buffer, size_t *length)
 {
-    int64_t value = 1;
-
     (void)object_id;
     (void)instance_id;
     (void)resource_id;
     (void)user_data;
-    return integer_read(value, buffer, length);
+    return integer_read(SIRENA_LWM2M_FIRMWARE_UPDATE_DELIVERY_METHOD_PUSH, buffer, length);
 }
 
 static int execute_update(uint16_t object_id, uint16_t instance_id, uint16_t resource_id,
@@ -163,15 +170,16 @@ static int execute_update(uint16_t object_id, uint16_t instance_id, uint16_t res
     (void)args;
     (void)args_length;
 
-    if (callbacks != NULL && callbacks->install != NULL) {
-        callbacks->install(callback_user_data);
-    }
     return 0;
 }
 
 int sirena_lwm2m_firmware_update_init(void)
 {
     int rc;
+
+    firmware_state = SIRENA_LWM2M_FIRMWARE_UPDATE_STATE_IDLE;
+    firmware_result = 0;
+    memset(&package, 0, sizeof(package));
 
     rc = sirena_lwm2m_register_object(SIRENA_LWM2M_FIRMWARE_UPDATE_OBJECT_ID, false);
     if (rc != 0) {
@@ -188,48 +196,72 @@ int sirena_lwm2m_firmware_update_init(void)
                                     SIRENA_LWM2M_VALUE_OPAQUE,
                                     SIRENA_LWM2M_OP_WRITE, false,
                                     NULL, package_write, NULL, NULL);
+    if (rc != 0 && rc != -EEXIST) {
+        return rc;
+    }
 
     rc = sirena_lwm2m_add_resource(SIRENA_LWM2M_FIRMWARE_UPDATE_OBJECT_ID, 0U,
                                     SIRENA_LWM2M_FIRMWARE_UPDATE_PACKAGE_URI_RESOURCE,
                                     SIRENA_LWM2M_VALUE_STRING,
                                     SIRENA_LWM2M_OP_READ | SIRENA_LWM2M_OP_WRITE, false,
                                     uri_read, uri_write, NULL, NULL);
+    if (rc != 0 && rc != -EEXIST) {
+        return rc;
+    }
 
     rc = sirena_lwm2m_add_resource(SIRENA_LWM2M_FIRMWARE_UPDATE_OBJECT_ID, 0U,
                                     SIRENA_LWM2M_FIRMWARE_UPDATE_UPDATE_RESOURCE,
                                     SIRENA_LWM2M_VALUE_NONE,
                                     SIRENA_LWM2M_OP_EXEC, false,
                                     NULL, NULL, execute_update, NULL);
+    if (rc != 0 && rc != -EEXIST) {
+        return rc;
+    }
 
     rc = sirena_lwm2m_add_resource(SIRENA_LWM2M_FIRMWARE_UPDATE_OBJECT_ID, 0U,
                                     SIRENA_LWM2M_FIRMWARE_UPDATE_STATE_RESOURCE,
                                     SIRENA_LWM2M_VALUE_INTEGER,
                                     SIRENA_LWM2M_OP_READ, false,
                                     state_read, NULL, NULL, NULL);
+    if (rc != 0 && rc != -EEXIST) {
+        return rc;
+    }
 
     rc = sirena_lwm2m_add_resource(SIRENA_LWM2M_FIRMWARE_UPDATE_OBJECT_ID, 0U,
                                     SIRENA_LWM2M_FIRMWARE_UPDATE_RESULT_RESOURCE,
                                     SIRENA_LWM2M_VALUE_INTEGER,
                                     SIRENA_LWM2M_OP_READ, false,
                                     result_read, NULL, NULL, NULL);
+    if (rc != 0 && rc != -EEXIST) {
+        return rc;
+    }
 
     rc = sirena_lwm2m_add_resource(SIRENA_LWM2M_FIRMWARE_UPDATE_OBJECT_ID, 0U,
                                     SIRENA_LWM2M_FIRMWARE_UPDATE_PACKAGE_NAME_RESOURCE,
                                     SIRENA_LWM2M_VALUE_STRING,
                                     SIRENA_LWM2M_OP_READ, false,
                                     name_read, NULL, NULL, NULL);
+    if (rc != 0 && rc != -EEXIST) {
+        return rc;
+    }
 
     rc = sirena_lwm2m_add_resource(SIRENA_LWM2M_FIRMWARE_UPDATE_OBJECT_ID, 0U,
                                     SIRENA_LWM2M_FIRMWARE_UPDATE_PACKAGE_VERSION_RESOURCE,
                                     SIRENA_LWM2M_VALUE_STRING,
                                     SIRENA_LWM2M_OP_READ, false,
                                     version_read, NULL, NULL, NULL);
+    if (rc != 0 && rc != -EEXIST) {
+        return rc;
+    }
 
     rc = sirena_lwm2m_add_resource(SIRENA_LWM2M_FIRMWARE_UPDATE_OBJECT_ID, 0U,
                                     SIRENA_LWM2M_FIRMWARE_UPDATE_DELIVERY_METHOD_RESOURCE,
                                     SIRENA_LWM2M_VALUE_INTEGER,
                                     SIRENA_LWM2M_OP_READ, false,
                                     delivery_read, NULL, NULL, NULL);
+    if (rc != 0 && rc != -EEXIST) {
+        return rc;
+    }
 
     return 0;
 }
@@ -242,28 +274,22 @@ int sirena_lwm2m_firmware_update_register(const struct sirena_lwm2m_firmware_upd
     return 0;
 }
 
-int sirena_lwm2m_firmware_update_set_callbacks(const struct sirena_lwm2m_firmware_update_callbacks *cbs,
-                                            void *user_data)
-{
-    return sirena_lwm2m_firmware_update_register(cbs, user_data);
-}
-
 static int set_package_name_value(const char *name)
 {
     size_t length;
 
     if (name == NULL) {
-        package_name[0] = '\0';
-        package_name_length = 0U;
+        package.name[0] = '\0';
+        package.name_length = 0U;
         return 0;
     }
     length = strlen(name);
     if (length > CONFIG_SIRENA_LWM2M_FIRMWARE_PACKAGE_NAME_MAX) {
         return -ENOMEM;
     }
-    memcpy(package_name, name, length);
-    package_name[length] = '\0';
-    package_name_length = length;
+    memcpy(package.name, name, length);
+    package.name[length] = '\0';
+    package.name_length = length;
     return 0;
 }
 
@@ -272,17 +298,17 @@ static int set_package_version_value(const char *version)
     size_t length;
 
     if (version == NULL) {
-        package_version[0] = '\0';
-        package_version_length = 0U;
+        package.version[0] = '\0';
+        package.version_length = 0U;
         return 0;
     }
     length = strlen(version);
     if (length > CONFIG_SIRENA_LWM2M_FIRMWARE_PACKAGE_VERSION_MAX) {
         return -ENOMEM;
     }
-    memcpy(package_version, version, length);
-    package_version[length] = '\0';
-    package_version_length = length;
+    memcpy(package.version, version, length);
+    package.version[length] = '\0';
+    package.version_length = length;
     return 0;
 }
 
@@ -297,36 +323,8 @@ int sirena_lwm2m_firmware_update_set_package_info(const char *name, const char *
     return set_package_version_value(version);
 }
 
-int sirena_lwm2m_firmware_update_set_package_name(const char *name)
-{
-    return set_package_name_value(name);
-}
-
-int sirena_lwm2m_firmware_update_set_package_version(const char *version)
-{
-    return set_package_version_value(version);
-}
-
-int sirena_lwm2m_firmware_update_set_package_metadata(const char *name, const char *version)
-{
-    return sirena_lwm2m_firmware_update_set_package_info(name, version);
-}
-
 int sirena_lwm2m_firmware_update_report_result(int result)
 {
     firmware_result = result;
-    if (callbacks != NULL && callbacks->report != NULL) {
-        callbacks->report(result, callback_user_data);
-    }
     return 0;
-}
-
-int sirena_lwm2m_firmware_update_set_result(int result)
-{
-    return sirena_lwm2m_firmware_update_report_result(result);
-}
-
-int sirena_lwm2m_firmware_update_report_outcome(int result)
-{
-    return sirena_lwm2m_firmware_update_report_result(result);
 }
