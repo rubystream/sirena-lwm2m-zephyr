@@ -18,7 +18,9 @@
 #include <stdio.h>
 #include <string.h>
 
+#if IS_ENABLED(CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL)
 static struct sirena_lwm2m_firmware_update_callbacks firmware_callbacks;
+#endif
 
 extern int sirena_lwm2m_dtls_stop_engine(void);
 #define SECURITY_OBJECT_ID 0U

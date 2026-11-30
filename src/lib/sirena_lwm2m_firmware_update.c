@@ -14,6 +14,8 @@ struct sirena_lwm2m_firmware_update_package {
     size_t version_length;
 };
 
+#define HAS_CB(member) ((callbacks) != NULL && (callbacks)->member != NULL)
+
 static struct sirena_lwm2m_firmware_update_package package;
 static enum sirena_lwm2m_firmware_update_state firmware_state = SIRENA_LWM2M_FIRMWARE_UPDATE_STATE_IDLE;
 static enum sirena_lwm2m_firmware_update_result firmware_result = SIRENA_LWM2M_FIRMWARE_UPDATE_RESULT_NONE;
@@ -67,7 +69,7 @@ static void firmware_transfer_abort(enum sirena_lwm2m_firmware_update_result res
     firmware_state = SIRENA_LWM2M_FIRMWARE_UPDATE_STATE_IDLE;
     firmware_result = result;
     firmware_transfer_clear();
-    if (callbacks != NULL && callbacks->fail != NULL) {
+    if (HAS_CB(fail)) {
         callbacks->fail(result, callback_user_data);
     }
 }
@@ -80,7 +82,7 @@ int sirena_lwm2m_firmware_update_reset(void)
     firmware_result = abandoned ? SIRENA_LWM2M_FIRMWARE_UPDATE_RESULT_INVALID_PACKAGE
                                 : SIRENA_LWM2M_FIRMWARE_UPDATE_RESULT_NONE;
     firmware_transfer_clear();
-    if (abandoned && callbacks != NULL && callbacks->fail != NULL) {
+    if (abandoned && HAS_CB(fail)) {
         callbacks->fail(firmware_result, callback_user_data);
     }
     return 0;
@@ -101,7 +103,7 @@ int sirena_lwm2m_firmware_update_transfer_start(size_t total_size)
     firmware_transfer_total_size = total_size;
     firmware_state = SIRENA_LWM2M_FIRMWARE_UPDATE_STATE_DOWNLOADING;
     firmware_transfer_in_progress = true;
-    if (callbacks != NULL && callbacks->begin != NULL) {
+    if (HAS_CB(begin)) {
         callbacks->begin(total_size, callback_user_data);
     }
     return 0;
@@ -121,7 +123,7 @@ int sirena_lwm2m_firmware_update_transfer_block(const void *data, size_t length)
         return -ENOSPC;
     }
 
-    if (callbacks != NULL && callbacks->chunk != NULL) {
+    if (HAS_CB(chunk)) {
         callbacks->chunk(data, length, callback_user_data);
     }
     firmware_transfer_received_bytes = next_total;
@@ -140,7 +142,7 @@ int sirena_lwm2m_firmware_update_transfer_end(void)
         return -EINVAL;
     }
 
-    if (callbacks != NULL && callbacks->complete != NULL) {
+    if (HAS_CB(complete)) {
         callbacks->complete(callback_user_data);
     }
     firmware_state = SIRENA_LWM2M_FIRMWARE_UPDATE_STATE_DOWNLOADED;
@@ -278,9 +280,25 @@ static int execute_update(uint16_t object_id, uint16_t instance_id, uint16_t res
     (void)resource_id;
     (void)args;
     (void)args_length;
+    (void)user_data;
 
-    if (callbacks != NULL && callbacks->install != NULL) {
-        callbacks->install(callback_user_data);
+    if (firmware_state != SIRENA_LWM2M_FIRMWARE_UPDATE_STATE_DOWNLOADED) {
+        return -ENOTSUP;
+    }
+
+    firmware_state = SIRENA_LWM2M_FIRMWARE_UPDATE_STATE_UPDATING;
+
+    if (HAS_CB(install)) {
+        bool accepted;
+
+        accepted = callbacks->install(package.name, package.version, callback_user_data);
+        if (!accepted && firmware_state == SIRENA_LWM2M_FIRMWARE_UPDATE_STATE_UPDATING) {
+            firmware_state = SIRENA_LWM2M_FIRMWARE_UPDATE_STATE_IDLE;
+            firmware_result = SIRENA_LWM2M_FIRMWARE_UPDATE_RESULT_NOT_SUPPORTED;
+        }
+    } else {
+        firmware_state = SIRENA_LWM2M_FIRMWARE_UPDATE_STATE_IDLE;
+        firmware_result = SIRENA_LWM2M_FIRMWARE_UPDATE_RESULT_NOT_SUPPORTED;
     }
     return 0;
 }
@@ -418,6 +436,11 @@ int sirena_lwm2m_firmware_update_set_package_info(const char *name, const char *
 
 int sirena_lwm2m_firmware_update_report_result(enum sirena_lwm2m_firmware_update_result result)
 {
+    if (firmware_state != SIRENA_LWM2M_FIRMWARE_UPDATE_STATE_UPDATING) {
+        return -EINVAL;
+    }
+
     firmware_result = result;
+    firmware_state = SIRENA_LWM2M_FIRMWARE_UPDATE_STATE_IDLE;
     return 0;
 }

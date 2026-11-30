@@ -27,8 +27,6 @@
 
 /**
  * Firmware Update State values (resource 3, read only).
- * UPDATING belongs to the installation flow, which arrives with the outcome
- * reporting; the module asks the application to install and does not track it.
  */
 enum sirena_lwm2m_firmware_update_state {
     SIRENA_LWM2M_FIRMWARE_UPDATE_STATE_IDLE = 0,
@@ -77,7 +75,12 @@ enum sirena_lwm2m_firmware_update_delivery_method {
  *        application must copy what it needs).
  * complete: fires when the package has been received in full.
  * install: fires when the server executes the Update resource and asks the
- *          application to install.
+ *          application to install the package named name with version version.
+ *          name and version are the values stored through
+ *          sirena_lwm2m_firmware_update_set_package_info; both are empty strings
+ *          when the application never supplied any. The callback returns true
+ *          when the application accepts the installation and false when it
+ *          refuses it.
  * fail: fires whenever a transfer is aborted (size cap exceeded, truncated or
  *       otherwise broken transfer). Its result argument reports the cause:
  *       SIRENA_LWM2M_FIRMWARE_UPDATE_RESULT_NOT_ENOUGH_SPACE for a size cap
@@ -87,13 +90,26 @@ enum sirena_lwm2m_firmware_update_delivery_method {
  *       can fire without a preceding begin, when the transfer is refused
  *       before it starts.
  *
+ * The execute of the Update resource is accepted only while the State is
+ * DOWNLOADED; otherwise the protocol layer answers 4.05 Method Not Allowed
+ * (-ENOTSUP) and the Update Result resource is left untouched, so a result the
+ * server has not read yet is not overwritten. On acceptance the State moves to
+ * UPDATING and install is invoked. The application then owns the outcome: it
+ * must call sirena_lwm2m_firmware_update_report_result() exactly once, which
+ * stores the result and returns the State to idle. A refusal (false) is
+ * treated as a failed installation: the module stores
+ * SIRENA_LWM2M_FIRMWARE_UPDATE_RESULT_NOT_SUPPORTED (8) and returns the State
+ * to idle, unless the application has already reported an outcome of its own
+ * from inside the install callback. When no install callback is registered the
+ * installation fails the same way.
+ *
  * A NULL callback is allowed and simply skipped.
  */
 struct sirena_lwm2m_firmware_update_callbacks {
     void (*begin)(size_t total_size, void *user_data);
     void (*chunk)(const void *data, size_t length, void *user_data);
     void (*complete)(void *user_data);
-    void (*install)(void *user_data);
+    bool (*install)(const char *name, const char *version, void *user_data);
     void (*fail)(enum sirena_lwm2m_firmware_update_result result, void *user_data);
 };
 
@@ -117,7 +133,13 @@ int sirena_lwm2m_firmware_update_set_package_info(const char *name, const char *
 
 /**
  * The application reports the outcome; the module records it in the Update Result
- * resource. The module does not call the application back: there is no echo.
+ * resource and returns the state to idle. A report that arrives while no
+ * installation is running (the state is not UPDATING) is refused and returns
+ * -EINVAL.
+ *
+ * The module does not lock its state. The application calls this function
+ * either from inside the install callback or after it returned, and never
+ * while a package transfer is running.
  */
 int sirena_lwm2m_firmware_update_report_result(enum sirena_lwm2m_firmware_update_result result);
 
