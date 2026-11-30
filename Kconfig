@@ -425,7 +425,8 @@ config SIRENA_LWM2M_COAP_MESSAGE_MAX
 
 config SIRENA_LWM2M_COAP_BLOCK_SIZE
 	int "CoAP block size in bytes for firmware package reception"
-	default 128
+	default 64
+	# range 16 (SIRENA_LWM2M_COAP_MESSAGE_MAX / 2)
 	range 16 SIRENA_LWM2M_COAP_MESSAGE_MAX
 	depends on SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL
 	help

@@ -353,7 +353,7 @@ static size_t endpoint_firmware_block_limit(void)
         rounded *= 2U;
     }
 
-    while (rounded > (size_t)CONFIG_SIRENA_LWM2M_COAP_MESSAGE_MAX && rounded > 16U) {
+    while (rounded > ((size_t)CONFIG_SIRENA_LWM2M_COAP_MESSAGE_MAX / 2U) && rounded > 16U) {
         rounded /= 2U;
     }
 
