@@ -136,6 +136,10 @@ int sirena_lwm2m_firmware_update_set_package_info(const char *name, const char *
  * resource and returns the state to idle. A report that arrives while no
  * installation is running (the state is not UPDATING) is refused and returns
  * -EINVAL.
+ *
+ * The module does not lock its state. The application calls this function
+ * either from inside the install callback or after it returned, and never
+ * while a package transfer is running.
  */
 int sirena_lwm2m_firmware_update_report_result(enum sirena_lwm2m_firmware_update_result result);
 

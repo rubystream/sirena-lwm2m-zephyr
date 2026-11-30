@@ -296,7 +296,7 @@ static int execute_update(uint16_t object_id, uint16_t instance_id, uint16_t res
             firmware_state = SIRENA_LWM2M_FIRMWARE_UPDATE_STATE_IDLE;
             firmware_result = SIRENA_LWM2M_FIRMWARE_UPDATE_RESULT_NOT_SUPPORTED;
         }
-    } else if (firmware_state == SIRENA_LWM2M_FIRMWARE_UPDATE_STATE_UPDATING) {
+    } else {
         firmware_state = SIRENA_LWM2M_FIRMWARE_UPDATE_STATE_IDLE;
         firmware_result = SIRENA_LWM2M_FIRMWARE_UPDATE_RESULT_NOT_SUPPORTED;
     }

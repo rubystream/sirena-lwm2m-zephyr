@@ -74,6 +74,17 @@ static bool refuse_install_cb(const char *name, const char *version, void *user_
     return false;
 }
 
+static bool report_inside_install_cb(const char *name, const char *version, void *user_data)
+{
+    ARG_UNUSED(name);
+    ARG_UNUSED(version);
+    ARG_UNUSED(user_data);
+    install_calls++;
+    (void)sirena_lwm2m_firmware_update_report_result(
+        SIRENA_LWM2M_FIRMWARE_UPDATE_RESULT_INVALID_PACKAGE);
+    return false;
+}
+
 static void reset_module(void *fixture)
 {
     ARG_UNUSED(fixture);
@@ -393,6 +404,7 @@ ZTEST(sirena_lwm2m_firmware_update, test_execute_invokes_install)
     length = sizeof(state);
     rc = sirena_lwm2m_get(5U, 0U, SIRENA_LWM2M_FIRMWARE_UPDATE_STATE_RESOURCE, &state, &length);
     zassert_equal(rc, 0, "state read failed");
+    zassert_equal(state, SIRENA_LWM2M_FIRMWARE_UPDATE_STATE_UPDATING, "state not updating");
 }
 
 ZTEST(sirena_lwm2m_firmware_update, test_execute_without_install_callback)
@@ -551,4 +563,101 @@ ZTEST(sirena_lwm2m_firmware_update, test_failed_installation)
     rc = sirena_lwm2m_get(5U, 0U, SIRENA_LWM2M_FIRMWARE_UPDATE_RESULT_RESOURCE, &result, &length);
     zassert_equal(rc, 0, "result read failed");
     zassert_equal(result, SIRENA_LWM2M_FIRMWARE_UPDATE_RESULT_NOT_SUPPORTED, "result mismatch");
+}
+
+ZTEST(sirena_lwm2m_firmware_update, test_application_reports_inside_the_install_callback)
+{
+    memset(&firmware_callbacks, 0, sizeof(firmware_callbacks));
+    const char *payload = "abcd";
+    int64_t state;
+    int64_t result;
+    size_t length;
+    int rc;
+
+    install_calls = 0;
+    firmware_callbacks.install = report_inside_install_cb;
+
+    rc = sirena_lwm2m_firmware_update_register(&firmware_callbacks, NULL);
+    zassert_equal(rc, 0, "register failed");
+
+    rc = sirena_lwm2m_set(5U, 0U, SIRENA_LWM2M_FIRMWARE_UPDATE_PACKAGE_RESOURCE, payload, strlen(payload));
+    zassert_equal(rc, 0, "package write failed");
+
+    rc = sirena_lwm2m_execute(5U, 0U, SIRENA_LWM2M_FIRMWARE_UPDATE_UPDATE_RESOURCE, NULL, 0U);
+    zassert_equal(rc, 0, "execute failed");
+    zassert_equal(install_calls, 1, "install not invoked");
+
+    length = sizeof(state);
+    rc = sirena_lwm2m_get(5U, 0U, SIRENA_LWM2M_FIRMWARE_UPDATE_STATE_RESOURCE, &state, &length);
+    zassert_equal(rc, 0, "state read failed");
+    zassert_equal(state, SIRENA_LWM2M_FIRMWARE_UPDATE_STATE_IDLE, "state not idle");
+
+    length = sizeof(result);
+    rc = sirena_lwm2m_get(5U, 0U, SIRENA_LWM2M_FIRMWARE_UPDATE_RESULT_RESOURCE, &result, &length);
+    zassert_equal(rc, 0, "result read failed");
+    zassert_equal(result, SIRENA_LWM2M_FIRMWARE_UPDATE_RESULT_INVALID_PACKAGE,
+                  "the result the application reported must survive the refusal");
+}
+
+ZTEST(sirena_lwm2m_firmware_update, test_empty_write_recovers_from_the_updating_state)
+{
+    memset(&firmware_callbacks, 0, sizeof(firmware_callbacks));
+    const char *payload = "abcd";
+    int64_t state;
+    int64_t result;
+    size_t length;
+    int rc;
+
+    install_calls = 0;
+    firmware_callbacks.install = install_cb;
+
+    rc = sirena_lwm2m_firmware_update_register(&firmware_callbacks, NULL);
+    zassert_equal(rc, 0, "register failed");
+
+    rc = sirena_lwm2m_set(5U, 0U, SIRENA_LWM2M_FIRMWARE_UPDATE_PACKAGE_RESOURCE, payload, strlen(payload));
+    zassert_equal(rc, 0, "package write failed");
+
+    rc = sirena_lwm2m_execute(5U, 0U, SIRENA_LWM2M_FIRMWARE_UPDATE_UPDATE_RESOURCE, NULL, 0U);
+    zassert_equal(rc, 0, "execute failed");
+
+    length = sizeof(state);
+    rc = sirena_lwm2m_get(5U, 0U, SIRENA_LWM2M_FIRMWARE_UPDATE_STATE_RESOURCE, &state, &length);
+    zassert_equal(rc, 0, "state read failed");
+    zassert_equal(state, SIRENA_LWM2M_FIRMWARE_UPDATE_STATE_UPDATING, "state not updating");
+
+    rc = sirena_lwm2m_set(5U, 0U, SIRENA_LWM2M_FIRMWARE_UPDATE_PACKAGE_RESOURCE, "", 0U);
+    zassert_equal(rc, 0, "empty write failed");
+
+    length = sizeof(state);
+    rc = sirena_lwm2m_get(5U, 0U, SIRENA_LWM2M_FIRMWARE_UPDATE_STATE_RESOURCE, &state, &length);
+    zassert_equal(rc, 0, "state read failed");
+    zassert_equal(state, SIRENA_LWM2M_FIRMWARE_UPDATE_STATE_IDLE, "state not idle");
+
+    length = sizeof(result);
+    rc = sirena_lwm2m_get(5U, 0U, SIRENA_LWM2M_FIRMWARE_UPDATE_RESULT_RESOURCE, &result, &length);
+    zassert_equal(rc, 0, "result read failed");
+    zassert_equal(result, SIRENA_LWM2M_FIRMWARE_UPDATE_RESULT_NONE, "result not cleared");
+}
+
+ZTEST(sirena_lwm2m_firmware_update, test_install_without_package_info)
+{
+    memset(&firmware_callbacks, 0, sizeof(firmware_callbacks));
+    const char *payload = "abcd";
+    int rc;
+
+    install_calls = 0;
+    memset(install_name_seen, 0, sizeof(install_name_seen));
+    memset(install_version_seen, 0, sizeof(install_version_seen));
+    firmware_callbacks.install = install_cb;
+
+    rc = sirena_lwm2m_firmware_update_register(&firmware_callbacks, NULL);
+    zassert_equal(rc, 0, "register failed");
+
+    rc = sirena_lwm2m_set(5U, 0U, SIRENA_LWM2M_FIRMWARE_UPDATE_PACKAGE_RESOURCE, payload, strlen(payload));
+    zassert_equal(rc, 0, "package write failed");
+
+    rc = sirena_lwm2m_execute(5U, 0U, SIRENA_LWM2M_FIRMWARE_UPDATE_UPDATE_RESOURCE, NULL, 0U);
+    zassert_equal(rc, 0, "execute failed");
+    zassert_equal(strcmp(install_name_seen, ""), 0, "the package name must be empty");
+    zassert_equal(strcmp(install_version_seen, ""), 0, "the package version must be empty");
 }
