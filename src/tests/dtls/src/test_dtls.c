@@ -18,6 +18,8 @@
 #include <stdio.h>
 #include <string.h>
 
+static struct sirena_lwm2m_firmware_update_callbacks firmware_callbacks;
+
 extern int sirena_lwm2m_dtls_stop_engine(void);
 #define SECURITY_OBJECT_ID 0U
 #define SECURITY_MODE_RESOURCE 2U
@@ -930,11 +932,11 @@ ZTEST(sirena_lwm2m_dtls, test_firmware_package_multi_block_over_secure_binding)
 	size_t length;
 	int rc;
 
-	struct sirena_lwm2m_firmware_update_callbacks cbs = {0};
-	cbs.begin = dtls_firmware_begin_cb;
-	cbs.chunk = dtls_firmware_chunk_cb;
+	memset(&firmware_callbacks, 0, sizeof(firmware_callbacks));
+	firmware_callbacks.begin = dtls_firmware_begin_cb;
+	firmware_callbacks.chunk = dtls_firmware_chunk_cb;
 
-	rc = sirena_lwm2m_firmware_update_register(&cbs, NULL);
+	rc = sirena_lwm2m_firmware_update_register(&firmware_callbacks, NULL);
 	zassert_equal(rc, 0, "register failed");
 
 	dtls_firmware_received_length = 0U;

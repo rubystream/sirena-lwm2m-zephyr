@@ -78,6 +78,14 @@ enum sirena_lwm2m_firmware_update_delivery_method {
  * complete: fires when the package has been received in full.
  * install: fires when the server executes the Update resource and asks the
  *          application to install.
+ * fail: fires whenever a transfer is aborted (size cap exceeded, truncated or
+ *       otherwise broken transfer). Its result argument reports the cause:
+ *       SIRENA_LWM2M_FIRMWARE_UPDATE_RESULT_NOT_ENOUGH_SPACE for a size cap
+ *       violation, SIRENA_LWM2M_FIRMWARE_UPDATE_RESULT_INVALID_PACKAGE for a
+ *       truncated transfer. A transfer aborted through fail returns the module
+ *       to idle and sets the Update Result resource accordingly. The callback
+ *       can fire without a preceding begin, when the transfer is refused
+ *       before it starts.
  *
  * A NULL callback is allowed and simply skipped.
  */
@@ -86,6 +94,7 @@ struct sirena_lwm2m_firmware_update_callbacks {
     void (*chunk)(const void *data, size_t length, void *user_data);
     void (*complete)(void *user_data);
     void (*install)(void *user_data);
+    void (*fail)(enum sirena_lwm2m_firmware_update_result result, void *user_data);
 };
 
 /**
@@ -113,16 +122,38 @@ int sirena_lwm2m_firmware_update_set_package_info(const char *name, const char *
 int sirena_lwm2m_firmware_update_report_result(enum sirena_lwm2m_firmware_update_result result);
 
 /**
+ * Resets the state machine to idle and clears the Update Result resource, so
+ * that an abandoned package cannot be installed later. A transfer that is in
+ * flight is abandoned: the application is told through the fail callback, and
+ * the Update Result resource reads invalid package. The server triggers the
+ * reset with an empty write of the package resource.
+ */
+int sirena_lwm2m_firmware_update_reset(void);
+
+/**
  * Multi-block transfer API driven by the CoAP endpoint. The module never
  * stores the image: it hands every block to the application as it arrives.
  *
  * transfer_start moves the state to DOWNLOADING and fires begin with the
- * total size.
- * transfer_block fires chunk with the bytes of one block.
- * transfer_end fires complete and moves the state to DOWNLOADED.
+ * total size. A total size of zero means that the server did not announce
+ * one, and the client cannot tell a truncated package from a complete one in
+ * that case. It returns -EBUSY when a transfer is already in flight,
+ * -ENOSPC when the announced size crosses CONFIG_SIRENA_LWM2M_FIRMWARE_PACKAGE_SIZE_MAX.
+ * transfer_block fires chunk with the bytes of one block and returns -ENOSPC when the
+ * running total crosses the cap, -EINVAL when no transfer is in flight.
+ * transfer_end fires complete and moves the state to DOWNLOADED; it returns
+ * -EINVAL (and reports an invalid package failure) when the received bytes do
+ * not match the announced size.
+ *
+ * Every aborted transfer resets the module to idle, sets the Update Result
+ * resource and notifies the application through the fail callback exactly
+ * once. A transfer is in flight from transfer_start until transfer_end or a
+ * failure, so transfers after a completed one remain possible.
  *
  * A single-message write of resource 0 is start -> block (more = false)
  * -> end.
+ *
+ * Size cap: CONFIG_SIRENA_LWM2M_FIRMWARE_PACKAGE_SIZE_MAX (default 256).
  */
 int sirena_lwm2m_firmware_update_transfer_start(size_t total_size);
 int sirena_lwm2m_firmware_update_transfer_block(const void *data, size_t length);

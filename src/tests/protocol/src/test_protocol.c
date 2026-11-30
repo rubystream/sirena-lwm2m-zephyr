@@ -17,6 +17,8 @@
 #include <stdio.h>
 #include <string.h>
 
+static struct sirena_lwm2m_firmware_update_callbacks firmware_callbacks;
+
 #define PEER_LIFETIME 300U
 #define PEER_LIFETIME_UPDATED 600U
 #define PEER_LIFETIME_NOTIFIED 900U
@@ -2099,10 +2101,10 @@ ZTEST(sirena_lwm2m_protocol, test_firmware_package_write_reaches_application)
     size_t length;
     int rc;
 
-    struct sirena_lwm2m_firmware_update_callbacks cbs = {0};
-    cbs.chunk = firmware_chunk_cb;
+    memset(&firmware_callbacks, 0, sizeof(firmware_callbacks));
+    firmware_callbacks.chunk = firmware_chunk_cb;
 
-    rc = sirena_lwm2m_firmware_update_register(&cbs, NULL);
+    rc = sirena_lwm2m_firmware_update_register(&firmware_callbacks, NULL);
     zassert_equal(rc, 0, "register failed");
 
     rc = peer_register();
@@ -2151,6 +2153,27 @@ static void firmware_multi_chunk_cb(const void *data, size_t length, void *user_
     firmware_multi_length += length;
 }
 
+static void firmware_test_fill_block(uint8_t *block, size_t offset)
+{
+    size_t i;
+
+    for (i = 0U; i < PEER_FIRMWARE_BLOCK_SIZE; i++) {
+        block[i] = (uint8_t)((i + offset) & 0xFFU);
+    }
+}
+
+static void firmware_test_fill_blocks(uint8_t *block0, uint8_t *block1, uint8_t *expected,
+                                     const void *tail, size_t tail_length)
+{
+    firmware_test_fill_block(block0, 0U);
+    firmware_test_fill_block(block1, PEER_FIRMWARE_BLOCK_SIZE);
+    memcpy(expected, block0, PEER_FIRMWARE_BLOCK_SIZE);
+    memcpy(expected + PEER_FIRMWARE_BLOCK_SIZE, block1, PEER_FIRMWARE_BLOCK_SIZE);
+    if (tail != NULL && tail_length != 0U) {
+        memcpy(expected + 2U * PEER_FIRMWARE_BLOCK_SIZE, tail, tail_length);
+    }
+}
+
 ZTEST(sirena_lwm2m_protocol, test_firmware_package_multi_block)
 {
     uint8_t block0[PEER_FIRMWARE_BLOCK_SIZE];
@@ -2159,15 +2182,14 @@ ZTEST(sirena_lwm2m_protocol, test_firmware_package_multi_block)
     uint8_t expected[2U * PEER_FIRMWARE_BLOCK_SIZE + sizeof(block2)];
     int64_t state = 0;
     size_t length;
-    size_t i;
     int rc;
 
-    struct sirena_lwm2m_firmware_update_callbacks cbs = {0};
-    cbs.begin = firmware_multi_begin_cb;
-    cbs.chunk = firmware_multi_chunk_cb;
-    cbs.complete = NULL;
+    memset(&firmware_callbacks, 0, sizeof(firmware_callbacks));
+    firmware_callbacks.begin = firmware_multi_begin_cb;
+    firmware_callbacks.chunk = firmware_multi_chunk_cb;
+    firmware_callbacks.complete = NULL;
 
-    rc = sirena_lwm2m_firmware_update_register(&cbs, NULL);
+    rc = sirena_lwm2m_firmware_update_register(&firmware_callbacks, NULL);
     zassert_equal(rc, 0, "register failed");
 
     rc = peer_register();
@@ -2177,13 +2199,7 @@ ZTEST(sirena_lwm2m_protocol, test_firmware_package_multi_block)
     memset(firmware_multi_received, 0, sizeof(firmware_multi_received));
     firmware_multi_total = 0U;
 
-    for (i = 0U; i < PEER_FIRMWARE_BLOCK_SIZE; i++) {
-        block0[i] = (uint8_t)(i & 0xFFU);
-        block1[i] = (uint8_t)((i + PEER_FIRMWARE_BLOCK_SIZE) & 0xFFU);
-    }
-    memcpy(expected, block0, sizeof(block0));
-    memcpy(&expected[sizeof(block0)], block1, sizeof(block1));
-    memcpy(&expected[sizeof(block0) + sizeof(block1)], block2, sizeof(block2));
+    firmware_test_fill_blocks(block0, block1, expected, block2, sizeof(block2));
 
     rc = peer_request_block("/5/0/0", block0, sizeof(block0), 0U, true, sizeof(expected), true,
                             PEER_FIRMWARE_BLOCK_SIZE);
@@ -2238,12 +2254,12 @@ ZTEST(sirena_lwm2m_protocol, test_firmware_package_block_too_large)
     size_t length;
     int rc;
 
-    struct sirena_lwm2m_firmware_update_callbacks cbs = {0};
-    cbs.chunk = oversized_firmware_chunk_cb;
+    memset(&firmware_callbacks, 0, sizeof(firmware_callbacks));
+    firmware_callbacks.chunk = oversized_firmware_chunk_cb;
 
     oversized_firmware_chunk_reached = false;
 
-    rc = sirena_lwm2m_firmware_update_register(&cbs, NULL);
+    rc = sirena_lwm2m_firmware_update_register(&firmware_callbacks, NULL);
     zassert_equal(rc, 0, "register failed");
 
     rc = peer_register();
@@ -2262,5 +2278,466 @@ ZTEST(sirena_lwm2m_protocol, test_firmware_package_block_too_large)
     rc = sirena_lwm2m_get(5U, 0U, SIRENA_LWM2M_FIRMWARE_UPDATE_STATE_RESOURCE, &state, &length);
     zassert_equal(rc, 0, "state read failed");
     zassert_equal(state, SIRENA_LWM2M_FIRMWARE_UPDATE_STATE_IDLE, "state must stay idle");
+}
+
+static size_t firmware_failure_fail_count;
+static enum sirena_lwm2m_firmware_update_result firmware_failure_fail_result;
+static size_t firmware_failure_complete_count;
+static size_t firmware_failure_chunk_count;
+static size_t firmware_failure_begin_count;
+
+static void firmware_failure_begin_cb(size_t total_size, void *user_data)
+{
+    ARG_UNUSED(total_size);
+    ARG_UNUSED(user_data);
+    firmware_failure_begin_count++;
+}
+
+static void firmware_failure_chunk_cb(const void *data, size_t length, void *user_data)
+{
+    ARG_UNUSED(data);
+    ARG_UNUSED(length);
+    ARG_UNUSED(user_data);
+    firmware_failure_chunk_count++;
+}
+
+static void firmware_failure_complete_cb(void *user_data)
+{
+    ARG_UNUSED(user_data);
+    firmware_failure_complete_count++;
+}
+
+static void firmware_failure_fail_cb(enum sirena_lwm2m_firmware_update_result result, void *user_data)
+{
+    ARG_UNUSED(user_data);
+    firmware_failure_fail_count++;
+    firmware_failure_fail_result = result;
+}
+
+ZTEST(sirena_lwm2m_protocol, test_firmware_package_cap_exceeded_aborts)
+{
+    uint8_t payload[] = {0x01, 0x02, 0x03, 0x04};
+    int64_t state = 0;
+    int64_t result = 0;
+    size_t length;
+    int rc;
+
+    memset(&firmware_callbacks, 0, sizeof(firmware_callbacks));
+    firmware_callbacks.begin = firmware_failure_begin_cb;
+    firmware_callbacks.chunk = firmware_failure_chunk_cb;
+    firmware_callbacks.complete = firmware_failure_complete_cb;
+    firmware_callbacks.fail = firmware_failure_fail_cb;
+
+    firmware_failure_fail_count = 0U;
+    firmware_failure_fail_result = SIRENA_LWM2M_FIRMWARE_UPDATE_RESULT_NONE;
+    firmware_failure_complete_count = 0U;
+    firmware_failure_chunk_count = 0U;
+    firmware_failure_begin_count = 0U;
+
+    rc = sirena_lwm2m_firmware_update_register(&firmware_callbacks, NULL);
+    zassert_equal(rc, 0, "register failed");
+
+    rc = peer_register();
+    zassert_equal(rc, 0, "registration failed");
+
+    rc = peer_request_block("/5/0/0", payload, sizeof(payload), 0U, true, 512U, true,
+                            PEER_FIRMWARE_BLOCK_SIZE);
+    zassert_equal(rc, 0, "cap request failed: %d", rc);
+    zassert_equal(peer_capture.code, COAP_RESPONSE_CODE_REQUEST_TOO_LARGE,
+                  "unexpected response code for oversized transfer");
+
+    zassert_equal(firmware_failure_chunk_count, 0U, "no chunk may reach the application");
+    zassert_equal(firmware_failure_complete_count, 0U, "transfer must not complete");
+    zassert_equal(firmware_failure_fail_count, 1U, "application must be told the transfer failed");
+    zassert_equal(firmware_failure_fail_result, SIRENA_LWM2M_FIRMWARE_UPDATE_RESULT_NOT_ENOUGH_SPACE,
+                  "wrong failure result");
+
+    length = sizeof(state);
+    rc = sirena_lwm2m_get(5U, 0U, SIRENA_LWM2M_FIRMWARE_UPDATE_STATE_RESOURCE, &state, &length);
+    zassert_equal(rc, 0, "state read failed");
+    zassert_equal(state, SIRENA_LWM2M_FIRMWARE_UPDATE_STATE_IDLE, "state must be idle");
+
+    length = sizeof(result);
+    rc = sirena_lwm2m_get(5U, 0U, SIRENA_LWM2M_FIRMWARE_UPDATE_RESULT_RESOURCE, &result, &length);
+    zassert_equal(rc, 0, "result read failed");
+    zassert_equal(result, SIRENA_LWM2M_FIRMWARE_UPDATE_RESULT_NOT_ENOUGH_SPACE, "result must be not enough space");
+}
+
+ZTEST(sirena_lwm2m_protocol, test_firmware_package_wrong_block_number_refused)
+{
+    uint8_t block0[PEER_FIRMWARE_BLOCK_SIZE];
+    uint8_t block1[PEER_FIRMWARE_BLOCK_SIZE];
+    int64_t state = 0;
+    int64_t result = 0;
+    size_t length;
+    int rc;
+
+    memset(&firmware_callbacks, 0, sizeof(firmware_callbacks));
+    firmware_callbacks.complete = firmware_failure_complete_cb;
+    firmware_callbacks.fail = firmware_failure_fail_cb;
+
+    firmware_failure_complete_count = 0U;
+    firmware_failure_fail_count = 0U;
+    firmware_failure_fail_result = SIRENA_LWM2M_FIRMWARE_UPDATE_RESULT_NONE;
+
+    rc = sirena_lwm2m_firmware_update_register(&firmware_callbacks, NULL);
+    zassert_equal(rc, 0, "register failed");
+
+    rc = peer_register();
+    zassert_equal(rc, 0, "registration failed");
+
+    firmware_test_fill_block(block0, 0U);
+    firmware_test_fill_block(block1, PEER_FIRMWARE_BLOCK_SIZE);
+
+    rc = peer_request_block("/5/0/0", block0, sizeof(block0), 0U, true, 2U * PEER_FIRMWARE_BLOCK_SIZE, true,
+                            PEER_FIRMWARE_BLOCK_SIZE);
+    zassert_equal(rc, 0, "block0 request failed: %d", rc);
+    zassert_equal(peer_capture.code, COAP_RESPONSE_CODE_CONTINUE, "unexpected response code for block0");
+
+    rc = peer_request_block("/5/0/0", block1, sizeof(block1), 2U, true, 2U * PEER_FIRMWARE_BLOCK_SIZE, false,
+                            PEER_FIRMWARE_BLOCK_SIZE);
+    zassert_equal(rc, 0, "wrong block request failed: %d", rc);
+    zassert_equal(peer_capture.code, COAP_RESPONSE_CODE_BAD_REQUEST,
+                  "a wrong block number must be refused");
+
+    zassert_equal(firmware_failure_complete_count, 0U, "transfer must not complete");
+    zassert_equal(firmware_failure_fail_count, 0U, "the running transfer must not fail");
+
+    length = sizeof(state);
+    rc = sirena_lwm2m_get(5U, 0U, SIRENA_LWM2M_FIRMWARE_UPDATE_STATE_RESOURCE, &state, &length);
+    zassert_equal(rc, 0, "state read failed");
+    zassert_equal(state, SIRENA_LWM2M_FIRMWARE_UPDATE_STATE_DOWNLOADING,
+                  "the running transfer must stay in the downloading state");
+
+    length = sizeof(result);
+    rc = sirena_lwm2m_get(5U, 0U, SIRENA_LWM2M_FIRMWARE_UPDATE_RESULT_RESOURCE, &result, &length);
+    zassert_equal(rc, 0, "result read failed");
+    zassert_equal(result, SIRENA_LWM2M_FIRMWARE_UPDATE_RESULT_NONE, "the result must stay none");
+
+    rc = peer_request_block("/5/0/0", block1, sizeof(block1), 1U, true, 2U * PEER_FIRMWARE_BLOCK_SIZE, false,
+                            PEER_FIRMWARE_BLOCK_SIZE);
+    zassert_equal(rc, 0, "block1 request failed: %d", rc);
+    zassert_equal(peer_capture.code, COAP_RESPONSE_CODE_CONTINUE,
+                  "the transfer must continue after a wrong block number");
+}
+
+ZTEST(sirena_lwm2m_protocol, test_firmware_package_second_transfer_refused)
+{
+    uint8_t block0[PEER_FIRMWARE_BLOCK_SIZE];
+    uint8_t block1[PEER_FIRMWARE_BLOCK_SIZE];
+    uint8_t block2[] = {0x08, 0x09, 0x0A, 0x0B, 0x0C};
+    uint8_t expected[2U * PEER_FIRMWARE_BLOCK_SIZE + sizeof(block2)];
+    int64_t state = 0;
+    size_t length;
+    int rc;
+
+    memset(&firmware_callbacks, 0, sizeof(firmware_callbacks));
+    firmware_callbacks.complete = firmware_failure_complete_cb;
+
+    firmware_failure_complete_count = 0U;
+
+    rc = sirena_lwm2m_firmware_update_register(&firmware_callbacks, NULL);
+    zassert_equal(rc, 0, "register failed");
+
+    rc = peer_register();
+    zassert_equal(rc, 0, "registration failed");
+
+    firmware_test_fill_blocks(block0, block1, expected, block2, sizeof(block2));
+
+    rc = peer_request_block("/5/0/0", block0, sizeof(block0), 0U, true, sizeof(expected), true,
+                            PEER_FIRMWARE_BLOCK_SIZE);
+    zassert_equal(rc, 0, "block0 request failed: %d", rc);
+    zassert_equal(peer_capture.code, COAP_RESPONSE_CODE_CONTINUE, "unexpected response code for block0");
+
+    rc = peer_request_block("/5/0/0", block0, sizeof(block0), 0U, true, sizeof(expected), true,
+                            PEER_FIRMWARE_BLOCK_SIZE);
+    zassert_equal(rc, 0, "second transfer request failed: %d", rc);
+    zassert_equal(peer_capture.code, COAP_RESPONSE_CODE_BAD_REQUEST,
+                  "a second transfer must be refused");
+
+    rc = peer_request_block("/5/0/0", block1, sizeof(block1), 1U, true, sizeof(expected), false,
+                            PEER_FIRMWARE_BLOCK_SIZE);
+    zassert_equal(rc, 0, "block1 request failed: %d", rc);
+    zassert_equal(peer_capture.code, COAP_RESPONSE_CODE_CONTINUE, "unexpected response code for block1");
+
+    rc = peer_request_block("/5/0/0", block2, sizeof(block2), 2U, false, sizeof(expected), false,
+                            PEER_FIRMWARE_BLOCK_SIZE);
+    zassert_equal(rc, 0, "block2 request failed: %d", rc);
+    zassert_equal(peer_capture.code, COAP_RESPONSE_CODE_CHANGED, "unexpected response code for final block");
+
+    zassert_equal(firmware_failure_complete_count, 1U, "complete must fire only for the running transfer");
+
+    length = sizeof(state);
+    rc = sirena_lwm2m_get(5U, 0U, SIRENA_LWM2M_FIRMWARE_UPDATE_STATE_RESOURCE, &state, &length);
+    zassert_equal(rc, 0, "state read failed");
+    zassert_equal(state, SIRENA_LWM2M_FIRMWARE_UPDATE_STATE_DOWNLOADED, "state not downloaded");
+}
+
+ZTEST(sirena_lwm2m_protocol, test_firmware_package_running_total_cap)
+{
+    uint8_t block[PEER_FIRMWARE_BLOCK_SIZE];
+    int64_t state = 0;
+    int64_t result = 0;
+    size_t length;
+    size_t b;
+    int rc;
+
+    memset(&firmware_callbacks, 0, sizeof(firmware_callbacks));
+    firmware_callbacks.begin = firmware_failure_begin_cb;
+    firmware_callbacks.chunk = firmware_failure_chunk_cb;
+    firmware_callbacks.complete = firmware_failure_complete_cb;
+    firmware_callbacks.fail = firmware_failure_fail_cb;
+
+    firmware_failure_fail_count = 0U;
+    firmware_failure_fail_result = SIRENA_LWM2M_FIRMWARE_UPDATE_RESULT_NONE;
+    firmware_failure_complete_count = 0U;
+    firmware_failure_chunk_count = 0U;
+    firmware_failure_begin_count = 0U;
+
+    rc = sirena_lwm2m_firmware_update_register(&firmware_callbacks, NULL);
+    zassert_equal(rc, 0, "register failed");
+
+    rc = peer_register();
+    zassert_equal(rc, 0, "registration failed");
+
+    firmware_test_fill_block(block, 0U);
+
+    for (b = 0U; b < 5U; b++) {
+        rc = peer_request_block("/5/0/0", block, sizeof(block), b, true, 0U, false,
+                                PEER_FIRMWARE_BLOCK_SIZE);
+        zassert_equal(rc, 0, "block request failed: %d", rc);
+        if (b == 4U) {
+            zassert_equal(peer_capture.code, COAP_RESPONSE_CODE_REQUEST_TOO_LARGE,
+                          "cap crossing must be refused with 4.13");
+        } else {
+            zassert_equal(peer_capture.code, COAP_RESPONSE_CODE_CONTINUE,
+                          "expected continue for block %u", b);
+        }
+    }
+
+    zassert_equal(firmware_failure_complete_count, 0U, "transfer must not complete");
+    zassert_equal(firmware_failure_fail_count, 1U, "application must be told the transfer failed");
+    zassert_equal(firmware_failure_fail_result, SIRENA_LWM2M_FIRMWARE_UPDATE_RESULT_NOT_ENOUGH_SPACE,
+                  "wrong failure result");
+
+    length = sizeof(state);
+    rc = sirena_lwm2m_get(5U, 0U, SIRENA_LWM2M_FIRMWARE_UPDATE_STATE_RESOURCE, &state, &length);
+    zassert_equal(rc, 0, "state read failed");
+    zassert_equal(state, SIRENA_LWM2M_FIRMWARE_UPDATE_STATE_IDLE, "state must be idle");
+
+    length = sizeof(result);
+    rc = sirena_lwm2m_get(5U, 0U, SIRENA_LWM2M_FIRMWARE_UPDATE_RESULT_RESOURCE, &result, &length);
+    zassert_equal(rc, 0, "result read failed");
+    zassert_equal(result, SIRENA_LWM2M_FIRMWARE_UPDATE_RESULT_NOT_ENOUGH_SPACE, "result must be not enough space");
+
+    rc = peer_request_block("/5/0/0", block, sizeof(block), 0U, true, 2U * PEER_FIRMWARE_BLOCK_SIZE, true,
+                            PEER_FIRMWARE_BLOCK_SIZE);
+    zassert_equal(rc, 0, "restart block request failed: %d", rc);
+    zassert_equal(peer_capture.code, COAP_RESPONSE_CODE_CONTINUE, "client must accept a new transfer");
+}
+
+ZTEST(sirena_lwm2m_protocol, test_firmware_package_truncated)
+{
+    uint8_t block0[PEER_FIRMWARE_BLOCK_SIZE];
+    uint8_t block1[32];
+    int64_t state = 0;
+    int64_t result = 0;
+    size_t length;
+    int rc;
+
+    memset(&firmware_callbacks, 0, sizeof(firmware_callbacks));
+    firmware_callbacks.fail = firmware_failure_fail_cb;
+    firmware_callbacks.complete = firmware_failure_complete_cb;
+
+    firmware_failure_fail_count = 0U;
+    firmware_failure_fail_result = SIRENA_LWM2M_FIRMWARE_UPDATE_RESULT_NONE;
+    firmware_failure_complete_count = 0U;
+
+    rc = sirena_lwm2m_firmware_update_register(&firmware_callbacks, NULL);
+    zassert_equal(rc, 0, "register failed");
+
+    rc = peer_register();
+    zassert_equal(rc, 0, "registration failed");
+
+    firmware_test_fill_block(block0, 0U);
+
+    rc = peer_request_block("/5/0/0", block0, sizeof(block0), 0U, true, 2U * PEER_FIRMWARE_BLOCK_SIZE, true,
+                            PEER_FIRMWARE_BLOCK_SIZE);
+    zassert_equal(rc, 0, "block0 request failed: %d", rc);
+    zassert_equal(peer_capture.code, COAP_RESPONSE_CODE_CONTINUE, "unexpected response code for block0");
+
+    rc = peer_request_block("/5/0/0", block1, sizeof(block1), 1U, false, 2U * PEER_FIRMWARE_BLOCK_SIZE, false,
+                            PEER_FIRMWARE_BLOCK_SIZE);
+    zassert_equal(rc, 0, "final block request failed: %d", rc);
+    zassert_equal(peer_capture.code, COAP_RESPONSE_CODE_BAD_REQUEST, "truncated transfer must be 4.00");
+
+    zassert_equal(firmware_failure_complete_count, 0U, "transfer must not complete");
+    zassert_equal(firmware_failure_fail_count, 1U, "application must be told the transfer failed");
+    zassert_equal(firmware_failure_fail_result, SIRENA_LWM2M_FIRMWARE_UPDATE_RESULT_INVALID_PACKAGE,
+                  "wrong failure result");
+
+    length = sizeof(state);
+    rc = sirena_lwm2m_get(5U, 0U, SIRENA_LWM2M_FIRMWARE_UPDATE_STATE_RESOURCE, &state, &length);
+    zassert_equal(rc, 0, "state read failed");
+    zassert_equal(state, SIRENA_LWM2M_FIRMWARE_UPDATE_STATE_IDLE, "state must be idle");
+
+    length = sizeof(result);
+    rc = sirena_lwm2m_get(5U, 0U, SIRENA_LWM2M_FIRMWARE_UPDATE_RESULT_RESOURCE, &result, &length);
+    zassert_equal(rc, 0, "result read failed");
+    zassert_equal(result, SIRENA_LWM2M_FIRMWARE_UPDATE_RESULT_INVALID_PACKAGE, "result must be invalid package");
+
+    rc = peer_request_block("/5/0/0", block0, sizeof(block0), 0U, true, sizeof(block0), true,
+                            PEER_FIRMWARE_BLOCK_SIZE);
+    zassert_equal(rc, 0, "restart request failed: %d", rc);
+    zassert_equal(peer_capture.code, COAP_RESPONSE_CODE_CONTINUE, "client must accept a new transfer");
+}
+
+ZTEST(sirena_lwm2m_protocol, test_firmware_package_plain_write_during_transfer)
+{
+    uint8_t block0[PEER_FIRMWARE_BLOCK_SIZE];
+    uint8_t block1[PEER_FIRMWARE_BLOCK_SIZE];
+    uint8_t tail[] = {0x08, 0x09, 0x0A};
+    uint8_t payload[] = {0xAA, 0xBB};
+    int rc;
+
+    memset(&firmware_callbacks, 0, sizeof(firmware_callbacks));
+    firmware_callbacks.complete = firmware_failure_complete_cb;
+
+    firmware_failure_complete_count = 0U;
+
+    rc = sirena_lwm2m_firmware_update_register(&firmware_callbacks, NULL);
+    zassert_equal(rc, 0, "register failed");
+
+    rc = peer_register();
+    zassert_equal(rc, 0, "registration failed");
+
+    firmware_test_fill_block(block0, 0U);
+    firmware_test_fill_block(block1, PEER_FIRMWARE_BLOCK_SIZE);
+
+    rc = peer_request_block("/5/0/0", block0, sizeof(block0), 0U, true, 2U * PEER_FIRMWARE_BLOCK_SIZE + sizeof(tail), true,
+                            PEER_FIRMWARE_BLOCK_SIZE);
+    zassert_equal(rc, 0, "block0 request failed: %d", rc);
+    zassert_equal(peer_capture.code, COAP_RESPONSE_CODE_CONTINUE, "unexpected response code for block0");
+
+    rc = peer_request(COAP_METHOD_PUT, "/5/0/0", SIRENA_LWM2M_CF_OPAQUE, payload, sizeof(payload),
+                      NULL, 0U, -1, NULL);
+    zassert_equal(rc, 0, "plain write request failed: %d", rc);
+    zassert_not_equal(peer_capture.code, COAP_RESPONSE_CODE_CHANGED, "plain write must be refused");
+
+    rc = peer_request_block("/5/0/0", block1, sizeof(block1), 1U, true, 2U * PEER_FIRMWARE_BLOCK_SIZE + sizeof(tail), false,
+                            PEER_FIRMWARE_BLOCK_SIZE);
+    zassert_equal(rc, 0, "block1 request failed: %d", rc);
+    zassert_equal(peer_capture.code, COAP_RESPONSE_CODE_CONTINUE, "running transfer must continue");
+
+    rc = peer_request_block("/5/0/0", tail, sizeof(tail), 2U, false, 2U * PEER_FIRMWARE_BLOCK_SIZE + sizeof(tail), false,
+                            PEER_FIRMWARE_BLOCK_SIZE);
+    zassert_equal(rc, 0, "final block request failed: %d", rc);
+    zassert_equal(peer_capture.code, COAP_RESPONSE_CODE_CHANGED, "running transfer must complete");
+    zassert_equal(firmware_failure_complete_count, 1U, "complete must fire once");
+}
+
+ZTEST(sirena_lwm2m_protocol, test_firmware_package_empty_write_resets)
+{
+    uint8_t block[PEER_FIRMWARE_BLOCK_SIZE];
+    int64_t state = 0;
+    int64_t result = 0;
+    size_t length;
+    int rc;
+
+    memset(&firmware_callbacks, 0, sizeof(firmware_callbacks));
+    firmware_callbacks.fail = firmware_failure_fail_cb;
+
+    firmware_failure_fail_count = 0U;
+    firmware_failure_fail_result = SIRENA_LWM2M_FIRMWARE_UPDATE_RESULT_NONE;
+
+    rc = sirena_lwm2m_firmware_update_register(&firmware_callbacks, NULL);
+    zassert_equal(rc, 0, "register failed");
+
+    rc = peer_register();
+    zassert_equal(rc, 0, "registration failed");
+
+    firmware_test_fill_block(block, 0U);
+
+    rc = peer_request_block("/5/0/0", block, sizeof(block), 0U, true, 512U, true,
+                            PEER_FIRMWARE_BLOCK_SIZE);
+    zassert_equal(rc, 0, "cap request failed: %d", rc);
+    zassert_equal(peer_capture.code, COAP_RESPONSE_CODE_REQUEST_TOO_LARGE,
+                  "expected cap refusal");
+
+    rc = peer_request(COAP_METHOD_PUT, "/5/0/0", SIRENA_LWM2M_CF_OPAQUE, NULL, 0U,
+                      NULL, 0U, -1, NULL);
+    zassert_equal(rc, 0, "empty write request failed: %d", rc);
+
+    length = sizeof(state);
+    rc = sirena_lwm2m_get(5U, 0U, SIRENA_LWM2M_FIRMWARE_UPDATE_STATE_RESOURCE, &state, &length);
+    zassert_equal(rc, 0, "state read failed");
+    zassert_equal(state, SIRENA_LWM2M_FIRMWARE_UPDATE_STATE_IDLE, "state must be idle");
+
+    length = sizeof(result);
+    rc = sirena_lwm2m_get(5U, 0U, SIRENA_LWM2M_FIRMWARE_UPDATE_RESULT_RESOURCE, &result, &length);
+    zassert_equal(rc, 0, "result read failed");
+    zassert_equal(result, SIRENA_LWM2M_FIRMWARE_UPDATE_RESULT_NONE, "result must be none");
+
+    rc = peer_request_block("/5/0/0", block, sizeof(block), 0U, true, sizeof(block), true,
+                            PEER_FIRMWARE_BLOCK_SIZE);
+    zassert_equal(rc, 0, "post-empty block request failed: %d", rc);
+    zassert_equal(peer_capture.code, COAP_RESPONSE_CODE_CONTINUE, "client must accept a transfer after empty write");
+}
+
+ZTEST(sirena_lwm2m_protocol, test_firmware_package_empty_write_during_transfer)
+{
+    uint8_t block[PEER_FIRMWARE_BLOCK_SIZE];
+    int64_t state = 0;
+    int64_t result = 0;
+    size_t length;
+    int rc;
+
+    memset(&firmware_callbacks, 0, sizeof(firmware_callbacks));
+    firmware_callbacks.fail = firmware_failure_fail_cb;
+    firmware_callbacks.complete = firmware_failure_complete_cb;
+
+    firmware_failure_fail_count = 0U;
+    firmware_failure_fail_result = SIRENA_LWM2M_FIRMWARE_UPDATE_RESULT_NONE;
+    firmware_failure_complete_count = 0U;
+
+    rc = sirena_lwm2m_firmware_update_register(&firmware_callbacks, NULL);
+    zassert_equal(rc, 0, "register failed");
+
+    rc = peer_register();
+    zassert_equal(rc, 0, "registration failed");
+
+    firmware_test_fill_block(block, 0U);
+
+    rc = peer_request_block("/5/0/0", block, sizeof(block), 0U, true, 2U * PEER_FIRMWARE_BLOCK_SIZE, true,
+                            PEER_FIRMWARE_BLOCK_SIZE);
+    zassert_equal(rc, 0, "block0 request failed: %d", rc);
+    zassert_equal(peer_capture.code, COAP_RESPONSE_CODE_CONTINUE, "unexpected response code for block0");
+
+    rc = peer_request(COAP_METHOD_PUT, "/5/0/0", SIRENA_LWM2M_CF_OPAQUE, NULL, 0U,
+                      NULL, 0U, -1, NULL);
+    zassert_equal(rc, 0, "empty write request failed: %d", rc);
+    zassert_equal(peer_capture.code, COAP_RESPONSE_CODE_CHANGED, "unexpected response code for empty write");
+
+    zassert_equal(firmware_failure_fail_count, 1U, "the application must be told the transfer was abandoned");
+    zassert_equal(firmware_failure_fail_result, SIRENA_LWM2M_FIRMWARE_UPDATE_RESULT_INVALID_PACKAGE,
+                  "wrong failure result");
+    zassert_equal(firmware_failure_complete_count, 0U, "the abandoned transfer must not complete");
+
+    length = sizeof(state);
+    rc = sirena_lwm2m_get(5U, 0U, SIRENA_LWM2M_FIRMWARE_UPDATE_STATE_RESOURCE, &state, &length);
+    zassert_equal(rc, 0, "state read failed");
+    zassert_equal(state, SIRENA_LWM2M_FIRMWARE_UPDATE_STATE_IDLE, "state must be idle");
+
+    length = sizeof(result);
+    rc = sirena_lwm2m_get(5U, 0U, SIRENA_LWM2M_FIRMWARE_UPDATE_RESULT_RESOURCE, &result, &length);
+    zassert_equal(rc, 0, "result read failed");
+    zassert_equal(result, SIRENA_LWM2M_FIRMWARE_UPDATE_RESULT_INVALID_PACKAGE,
+                  "the abandoned transfer must leave the invalid package result");
+
+    rc = peer_request_block("/5/0/0", block, sizeof(block), 0U, true, sizeof(block), true,
+                            PEER_FIRMWARE_BLOCK_SIZE);
+    zassert_equal(rc, 0, "post-empty block request failed: %d", rc);
+    zassert_equal(peer_capture.code, COAP_RESPONSE_CODE_CONTINUE,
+                  "the client must accept a transfer after an empty write during a transfer");
 }
 #endif
