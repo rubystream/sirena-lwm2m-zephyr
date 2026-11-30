@@ -1,6 +1,7 @@
 #ifndef SIRENA_LWM2M_FIRMWARE_UPDATE_H
 #define SIRENA_LWM2M_FIRMWARE_UPDATE_H
 
+#include <stdbool.h>
 #include <sirena/lwm2m/object_registry.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -74,9 +75,7 @@ enum sirena_lwm2m_firmware_update_delivery_method {
  * chunk: carries the bytes of one piece of the package. The buffer is only valid
  *        for the duration of the callback (it points into the CoAP payload, the
  *        application must copy what it needs).
- * complete: fires when the package has been received in full. The module serves
- *        a package in a single write, so the callback fires at the end of that
- *        write.
+ * complete: fires when the package has been received in full.
  * install: fires when the server executes the Update resource and asks the
  *          application to install.
  *
@@ -126,8 +125,7 @@ int sirena_lwm2m_firmware_update_report_result(enum sirena_lwm2m_firmware_update
  * -> end.
  */
 int sirena_lwm2m_firmware_update_transfer_start(size_t total_size);
-int sirena_lwm2m_firmware_update_transfer_block(const void *data, size_t length, bool more);
+int sirena_lwm2m_firmware_update_transfer_block(const void *data, size_t length);
 int sirena_lwm2m_firmware_update_transfer_end(void);
 
 #endif
-

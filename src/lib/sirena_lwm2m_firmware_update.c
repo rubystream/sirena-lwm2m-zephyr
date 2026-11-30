@@ -35,7 +35,7 @@ static int package_write(uint16_t object_id, uint16_t instance_id, uint16_t reso
     }
 
     (void)sirena_lwm2m_firmware_update_transfer_start(length);
-    (void)sirena_lwm2m_firmware_update_transfer_block(buffer, length, false);
+    (void)sirena_lwm2m_firmware_update_transfer_block(buffer, length);
     (void)sirena_lwm2m_firmware_update_transfer_end();
     return 0;
 }
@@ -49,10 +49,8 @@ int sirena_lwm2m_firmware_update_transfer_start(size_t total_size)
     return 0;
 }
 
-int sirena_lwm2m_firmware_update_transfer_block(const void *data, size_t length, bool more)
+int sirena_lwm2m_firmware_update_transfer_block(const void *data, size_t length)
 {
-    (void)more;
-
     if (callbacks != NULL && callbacks->chunk != NULL) {
         callbacks->chunk(data, length, callback_user_data);
     }

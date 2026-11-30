@@ -2013,6 +2013,61 @@ ZTEST(sirena_lwm2m_protocol, test_write_composite_refuses_an_accept_list_without
 }
 
 
+
+static int peer_request_block(const char *path, const uint8_t *payload, size_t payload_length,
+                               uint32_t block_num, bool more, size_t total_size, bool first)
+{
+    struct coap_client_request req = {0};
+    uint8_t block_value[4];
+    uint32_t raw = (block_num << 4) | ((more ? 1U : 0U) << 3) | 0U;
+    int rc;
+
+    req.method = COAP_METHOD_PUT;
+    req.confirmable = true;
+    req.cb = peer_response_handler;
+    req.user_data = NULL;
+    req.fmt = COAP_CONTENT_FORMAT_APP_OCTET_STREAM;
+    req.payload = payload;
+    req.len = payload_length;
+
+    if (strlen(path) >= sizeof(req.path)) {
+        return -EINVAL;
+    }
+    strcpy(req.path, path);
+
+    req.options[req.num_options].code = COAP_OPTION_BLOCK1;
+    req.options[req.num_options].len = 4U;
+    block_value[0] = (uint8_t)((raw >> 24) & 0xFFU);
+    block_value[1] = (uint8_t)((raw >> 16) & 0xFFU);
+    block_value[2] = (uint8_t)((raw >> 8) & 0xFFU);
+    block_value[3] = (uint8_t)(raw & 0xFFU);
+    memcpy(req.options[req.num_options].value, block_value, 4U);
+    req.num_options++;
+
+    if (first && total_size > 0U) {
+        uint32_t size1 = (uint32_t)total_size;
+        req.options[req.num_options].code = COAP_OPTION_SIZE1;
+        req.options[req.num_options].len = 4U;
+        req.options[req.num_options].value[0] = (uint8_t)((size1 >> 24) & 0xFFU);
+        req.options[req.num_options].value[1] = (uint8_t)((size1 >> 16) & 0xFFU);
+        req.options[req.num_options].value[2] = (uint8_t)((size1 >> 8) & 0xFFU);
+        req.options[req.num_options].value[3] = (uint8_t)(size1 & 0xFFU);
+        req.num_options++;
+    }
+
+    rc = coap_client_req(&peer_client, peer_socket, net_sad(&peer_client_address), &req, NULL);
+    if (rc != 0) {
+        return rc;
+    }
+
+    rc = k_sem_take(&peer_semaphore, K_SECONDS(10));
+    if (rc != 0) {
+        return -ETIMEDOUT;
+    }
+
+    return 0;
+}
+
 #if IS_ENABLED(CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL)
 static uint8_t firmware_received[64];
 static size_t firmware_received_length;
@@ -2052,6 +2107,75 @@ ZTEST(sirena_lwm2m_protocol, test_firmware_package_write_reaches_application)
 
     zassert_equal(firmware_received_length, sizeof(payload), "chunk length mismatch");
     zassert_mem_equal(firmware_received, payload, sizeof(payload), "chunk bytes mismatch");
+
+    length = sizeof(state);
+    rc = sirena_lwm2m_get(5U, 0U, SIRENA_LWM2M_FIRMWARE_UPDATE_STATE_RESOURCE, &state, &length);
+    zassert_equal(rc, 0, "state read failed");
+    zassert_equal(state, SIRENA_LWM2M_FIRMWARE_UPDATE_STATE_DOWNLOADED, "state not downloaded");
+}
+
+static uint8_t firmware_multi_received[128];
+static size_t firmware_multi_length;
+static size_t firmware_multi_total;
+
+static void firmware_multi_begin_cb(size_t total_size, void *user_data)
+{
+    (void)user_data;
+    firmware_multi_total = total_size;
+}
+
+static void firmware_multi_chunk_cb(const void *data, size_t length, void *user_data)
+{
+    (void)user_data;
+    memcpy(&firmware_multi_received[firmware_multi_length], data, length);
+    firmware_multi_length += length;
+}
+
+ZTEST(sirena_lwm2m_protocol, test_firmware_package_multi_block)
+{
+    uint8_t block0[] = {0x01, 0x02, 0x03, 0x04};
+    uint8_t block1[] = {0x05, 0x06, 0x07};
+    uint8_t block2[] = {0x08, 0x09};
+    uint8_t expected[] = {0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09};
+    int64_t state = 0;
+    size_t length;
+    int rc;
+
+    struct sirena_lwm2m_firmware_update_callbacks cbs = {0};
+    cbs.begin = firmware_multi_begin_cb;
+    cbs.chunk = firmware_multi_chunk_cb;
+    cbs.complete = NULL;
+
+    rc = sirena_lwm2m_firmware_update_register(&cbs, NULL);
+    zassert_equal(rc, 0, "register failed");
+
+    rc = peer_register();
+    zassert_equal(rc, 0, "registration failed");
+
+    firmware_multi_length = 0U;
+    memset(firmware_multi_received, 0, sizeof(firmware_multi_received));
+    firmware_multi_total = 0U;
+
+    rc = peer_request_block("/5/0/0", block0, sizeof(block0), 0U, true, sizeof(expected), true);
+    zassert_equal(rc, 0, "block0 request failed: %d", rc);
+    zassert_equal(peer_capture.code, COAP_RESPONSE_CODE_CONTINUE, "unexpected response code for block0");
+
+    length = sizeof(state);
+    rc = sirena_lwm2m_get(5U, 0U, SIRENA_LWM2M_FIRMWARE_UPDATE_STATE_RESOURCE, &state, &length);
+    zassert_equal(rc, 0, "state read failed");
+    zassert_equal(state, SIRENA_LWM2M_FIRMWARE_UPDATE_STATE_DOWNLOADING, "state not downloading during transfer");
+
+    rc = peer_request_block("/5/0/0", block1, sizeof(block1), 1U, true, sizeof(expected), false);
+    zassert_equal(rc, 0, "block1 request failed: %d", rc);
+    zassert_equal(peer_capture.code, COAP_RESPONSE_CODE_CONTINUE, "unexpected response code for block1");
+
+    rc = peer_request_block("/5/0/0", block2, sizeof(block2), 2U, false, sizeof(expected), false);
+    zassert_equal(rc, 0, "block2 request failed: %d", rc);
+    zassert_equal(peer_capture.code, COAP_RESPONSE_CODE_CHANGED, "unexpected response code for final block");
+
+    zassert_equal(firmware_multi_length, sizeof(expected), "reassembled length mismatch");
+    zassert_mem_equal(firmware_multi_received, expected, sizeof(expected), "reassembled bytes mismatch");
+    zassert_equal(firmware_multi_total, sizeof(expected), "begin total size mismatch");
 
     length = sizeof(state);
     rc = sirena_lwm2m_get(5U, 0U, SIRENA_LWM2M_FIRMWARE_UPDATE_STATE_RESOURCE, &state, &length);

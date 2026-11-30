@@ -848,6 +848,7 @@ can match it.
 | `CONFIG_SIRENA_LWM2M_COAP_RESPONSE_TIMEOUT_MS` | Time the binding waits for a server response. | 10000 |
 | `CONFIG_SIRENA_LWM2M_ENGINE_POLL_INTERVAL_MS` | Interval the engine thread polls the transport socket with. | 20 |
 | `CONFIG_SIRENA_LWM2M_COAP_MESSAGE_MAX` | Size of the buffer that holds a CoAP message. | 512 |
+| `CONFIG_SIRENA_LWM2M_COAP_BLOCK_SIZE` | CoAP block size in bytes for firmware package reception. | 128 |
 | `CONFIG_SIRENA_LWM2M_TRANSPORT_MQTT` | Enables the MQTT binding. It depends on `CONFIG_NET_SOCKETS`, `CONFIG_NET_TCP`, `CONFIG_MQTT_LIB`, `CONFIG_MBEDTLS` and `CONFIG_NET_SOCKETS_SOCKOPT_TLS` and selects `CONFIG_MQTT_LIB_TLS` and the mbed TLS PSK key exchange. | `n` |
 | `CONFIG_SIRENA_LWM2M_MQTT_SEC_TAG` | Secure tag under which the MQTT binding registers the credentials. It has to be unique in the application. | 2 |
 | `CONFIG_SIRENA_LWM2M_MQTT_TOPIC_MAX` | Maximum length of the MQTT topic of the endpoint. | 128 |
