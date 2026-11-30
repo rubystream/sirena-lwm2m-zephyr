@@ -76,10 +76,24 @@ enum sirena_lwm2m_firmware_update_delivery_method {
  * complete: fires when the package has been received in full.
  * install: fires when the server executes the Update resource and asks the
  *          application to install the package named name with version version.
- *          It returns 0 when the application accepts the installation and a
- *          non-zero value when it refuses it. A refusal is reported the same
- *          way as a failed installation: the Update Result resource reads 8
- *          and the State returns to idle.
+ *          name and version are the values stored through
+ *          sirena_lwm2m_firmware_update_set_package_info; both are empty strings
+ *          when the application never supplied any. The callback returns true
+ *          when the application accepts the installation and false when it
+ *          refuses it.
+ *
+ * The execute is accepted only while the State is DOWNLOADED; otherwise the
+ * protocol layer answers 4.05 Method Not Allowed (-ENOTSUP) and the Update
+ * Result resource is left untouched, so a result the server has not read yet
+ * is not overwritten. On acceptance the State moves to UPDATING and install
+ * is invoked. The application then owns the outcome: it must call
+ * sirena_lwm2m_firmware_update_report_result() exactly once, which stores
+ * the result and returns the State to idle. A refusal (false) is treated as
+ * a failed installation: the module stores
+ * SIRENA_LWM2M_FIRMWARE_UPDATE_RESULT_NOT_SUPPORTED (8) and returns the
+ * State to idle, unless the application has already reported an outcome of
+ * its own from inside the install callback. When no install callback is
+ * registered the installation fails the same way.
  * fail: fires whenever a transfer is aborted (size cap exceeded, truncated or
  *       otherwise broken transfer). Its result argument reports the cause:
  *       SIRENA_LWM2M_FIRMWARE_UPDATE_RESULT_NOT_ENOUGH_SPACE for a size cap
@@ -95,7 +109,7 @@ struct sirena_lwm2m_firmware_update_callbacks {
     void (*begin)(size_t total_size, void *user_data);
     void (*chunk)(const void *data, size_t length, void *user_data);
     void (*complete)(void *user_data);
-    int (*install)(const char *name, const char *version, void *user_data);
+    bool (*install)(const char *name, const char *version, void *user_data);
     void (*fail)(enum sirena_lwm2m_firmware_update_result result, void *user_data);
 };
 
