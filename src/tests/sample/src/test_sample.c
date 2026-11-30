@@ -400,6 +400,8 @@ ZTEST(sirena_lwm2m_sample, test_the_sample_registers_publishes_telemetry_and_han
 			 "the registration payload must carry the server object");
 	zassert_not_null(strstr(peer_registration_payload, "</3/0>"),
 			 "the registration payload must carry the device object");
+	zassert_not_null(strstr(peer_registration_payload, "</5/0>"),
+			 "the registration payload must carry the firmware update object");
 	zassert_true(strstr(peer_registration_payload, "</0/0>") == NULL,
 		     "the registration payload must not carry the security object");
 	zassert_true(peer_has_query("ep=sirena-sample-test"),
@@ -517,6 +519,29 @@ ZTEST(sirena_lwm2m_sample, test_the_sample_registers_publishes_telemetry_and_han
 			      "the firmware result must report success");
 	}
 
+	{
+		static uint8_t oversized_payload[CONFIG_SIRENA_LWM2M_SAMPLE_FIRMWARE_PACKAGE_SIZE + 16U];
+		int64_t firmware_result = 0;
+
+		memset(oversized_payload, 0x33, sizeof(oversized_payload));
+
+		rc = peer_request(COAP_METHOD_PUT, "/5/0/0", SIRENA_LWM2M_CF_OPAQUE, oversized_payload,
+				  sizeof(oversized_payload), -1);
+		zassert_equal(rc, 0, "the oversized firmware package write failed: %d", rc);
+		zassert_equal(peer_capture.code, COAP_RESPONSE_CODE_CHANGED,
+			      "unexpected firmware write response code");
+
+		rc = peer_request(COAP_METHOD_POST, "/5/0/2", 0U, NULL, 0U, -1);
+		zassert_equal(rc, 0, "the firmware update execute failed: %d", rc);
+
+		rc = peer_request(COAP_METHOD_GET, "/5/0/5", 0U, NULL, 0U, -1);
+		zassert_equal(rc, 0, "the firmware result read failed: %d", rc);
+		zassert_equal(peer_capture.code, COAP_RESPONSE_CODE_CONTENT,
+			      "unexpected firmware result response code");
+		firmware_result = peer_decode_integer();
+		zassert_equal(firmware_result, SIRENA_LWM2M_FIRMWARE_UPDATE_RESULT_NOT_ENOUGH_SPACE,
+			      "a package that does not fit must report not enough space");
+	}
 
 	payload_length = peer_encode_integer(PEER_SERVER_OBJECT_ID, PEER_SERVER_LIFETIME_RESOURCE,
 					     PEER_LIFETIME_UPDATED, payload, sizeof(payload));

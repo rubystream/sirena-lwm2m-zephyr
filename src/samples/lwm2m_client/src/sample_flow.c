@@ -1,6 +1,8 @@
 #include "sample_flow.h"
 #include <sirena/lwm2m/object_registry.h>
+#if IS_ENABLED(CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL)
 #include <sirena/lwm2m/firmware_update.h>
+#endif
 #include <sirena/lwm2m/objects.h>
 #include <sirena/lwm2m/protocol.h>
 #include <sirena/lwm2m/transport.h>
@@ -69,10 +71,15 @@ static bool sample_reset_take(void)
 	return reset;
 }
 
+#if IS_ENABLED(CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL)
+#define SIRENA_LWM2M_SAMPLE_PACKAGE_VERSION "2.0.0"
+
 static uint8_t sample_firmware_package[CONFIG_SIRENA_LWM2M_SAMPLE_FIRMWARE_PACKAGE_SIZE];
 static size_t sample_firmware_total;
 static size_t sample_firmware_received;
-static size_t sample_firmware_checksum;
+static size_t sample_firmware_kept;
+static size_t sample_firmware_received_checksum;
+static size_t sample_firmware_kept_checksum;
 
 static void sample_firmware_begin(size_t total_size, void *user_data)
 {
@@ -80,7 +87,10 @@ static void sample_firmware_begin(size_t total_size, void *user_data)
 
 	sample_firmware_total = total_size;
 	sample_firmware_received = 0U;
-	sample_firmware_checksum = 0U;
+	sample_firmware_kept = 0U;
+	sample_firmware_received_checksum = 0U;
+	sample_firmware_kept_checksum = 0U;
+	memset(sample_firmware_package, 0, sizeof(sample_firmware_package));
 
 	printk("sirena lwm2m sample: firmware update transfer beginning: %u bytes\n",
 	       (unsigned)total_size);
@@ -88,14 +98,22 @@ static void sample_firmware_begin(size_t total_size, void *user_data)
 
 static void sample_firmware_chunk(const void *data, size_t length, void *user_data)
 {
+	const uint8_t *bytes = data;
+
 	(void)user_data;
 
-	if (sample_firmware_received + length <= sizeof(sample_firmware_package)) {
-		memcpy(&sample_firmware_package[sample_firmware_received], data, length);
+	for (size_t i = 0; i < length; ++i) {
+		sample_firmware_received_checksum += bytes[i];
 	}
 
-	for (size_t i = 0; i < length; ++i) {
-		sample_firmware_checksum += ((const uint8_t *)data)[i];
+	if (sample_firmware_kept + length <= sizeof(sample_firmware_package)) {
+		memcpy(&sample_firmware_package[sample_firmware_kept], data, length);
+
+		for (size_t i = 0; i < length; ++i) {
+			sample_firmware_kept_checksum += bytes[i];
+		}
+
+		sample_firmware_kept += length;
 	}
 
 	sample_firmware_received += length;
@@ -109,37 +127,37 @@ static void sample_firmware_complete(void *user_data)
 	(void)user_data;
 
 	printk("sirena lwm2m sample: firmware package received: %u bytes, checksum %u\n",
-	       (unsigned)sample_firmware_received, (unsigned)sample_firmware_checksum);
+	       (unsigned)sample_firmware_received, (unsigned)sample_firmware_received_checksum);
 }
 
 static bool sample_firmware_install(const char *name, const char *version, void *user_data)
 {
-	bool valid;
+	enum sirena_lwm2m_firmware_update_result result;
 
 	(void)user_data;
 
 	printk("sirena lwm2m sample: firmware update installation requested: %s %s\n",
 	       name != NULL ? name : "", version != NULL ? version : "");
 
-	valid = sample_firmware_total > 0U &&
-		sample_firmware_received == sample_firmware_total &&
-		sample_firmware_total <= sizeof(sample_firmware_package);
-
-	if (valid) {
+	if (sample_firmware_kept != sample_firmware_received) {
+		printk("sirena lwm2m sample: firmware package validated: too large\n");
+		result = SIRENA_LWM2M_FIRMWARE_UPDATE_RESULT_NOT_ENOUGH_SPACE;
+	} else if (sample_firmware_total > 0U &&
+		   sample_firmware_received != sample_firmware_total) {
+		printk("sirena lwm2m sample: firmware package validated: incomplete\n");
+		result = SIRENA_LWM2M_FIRMWARE_UPDATE_RESULT_INVALID_PACKAGE;
+	} else if (sample_firmware_kept_checksum != sample_firmware_received_checksum) {
+		printk("sirena lwm2m sample: firmware package validated: corrupt\n");
+		result = SIRENA_LWM2M_FIRMWARE_UPDATE_RESULT_INVALID_PACKAGE;
+	} else {
 		printk("sirena lwm2m sample: firmware package validated: ok\n");
-		(void)sirena_lwm2m_firmware_update_report_result(
-			SIRENA_LWM2M_FIRMWARE_UPDATE_RESULT_NONE);
-		printk("sirena lwm2m sample: firmware update reported result %d\n",
-		       SIRENA_LWM2M_FIRMWARE_UPDATE_RESULT_NONE);
-		return true;
+		result = SIRENA_LWM2M_FIRMWARE_UPDATE_RESULT_NONE;
 	}
 
-	printk("sirena lwm2m sample: firmware package validated: failed\n");
-	(void)sirena_lwm2m_firmware_update_report_result(
-		SIRENA_LWM2M_FIRMWARE_UPDATE_RESULT_INVALID_PACKAGE);
-	printk("sirena lwm2m sample: firmware update reported result %d\n",
-	       SIRENA_LWM2M_FIRMWARE_UPDATE_RESULT_INVALID_PACKAGE);
-	return false;
+	(void)sirena_lwm2m_firmware_update_report_result(result);
+	printk("sirena lwm2m sample: firmware update reported result %d\n", (int)result);
+
+	return result == SIRENA_LWM2M_FIRMWARE_UPDATE_RESULT_NONE;
 }
 
 static void sample_firmware_fail(enum sirena_lwm2m_firmware_update_result result,
@@ -157,6 +175,7 @@ static struct sirena_lwm2m_firmware_update_callbacks sample_firmware_callbacks =
 	.install = sample_firmware_install,
 	.fail = sample_firmware_fail,
 };
+#endif
 
 static int sample_set_device_string(uint16_t resource_id, const char *value)
 {
@@ -230,17 +249,20 @@ static int sample_prepare(const struct sirena_lwm2m_sample_config *config)
 		return rc;
 	}
 
+#if IS_ENABLED(CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL)
 	rc = sirena_lwm2m_firmware_update_register(&sample_firmware_callbacks, NULL);
 	if (rc != 0) {
 		printk("sirena lwm2m sample: the firmware update callbacks failed: %d\n", rc);
 		return rc;
 	}
 
-	rc = sirena_lwm2m_firmware_update_set_package_info("sirena-sample", config->firmware_version);
+	rc = sirena_lwm2m_firmware_update_set_package_info("sirena-sample",
+							    SIRENA_LWM2M_SAMPLE_PACKAGE_VERSION);
 	if (rc != 0) {
 		printk("sirena lwm2m sample: the firmware package info failed: %d\n", rc);
 		return rc;
 	}
+#endif
 
 	rc = sirena_lwm2m_find_resource(SIRENA_LWM2M_SAMPLE_DEVICE_OBJECT_ID,
 					SIRENA_LWM2M_SAMPLE_INSTANCE_ID,

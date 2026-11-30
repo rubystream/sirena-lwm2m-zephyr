@@ -87,10 +87,12 @@ config SIRENA_LWM2M_SAMPLE_FIRMWARE_PACKAGE_SIZE
 	int "Maximum size of the firmware package the sample keeps"
 	default 64
 	range 1 256
+	depends on SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL
 	help
 	  The size of the bounded buffer the sample uses to keep the
-	  firmware package it receives. The package never reboots the
-	  device; the sample only prints what it would do.
+	  firmware package it receives. A package that does not fit is
+	  reported as not enough space. The sample never reboots the
+	  device; it only prints what it would do.
 
 config SIRENA_LWM2M_SAMPLE_TELEMETRY_INTERVAL_MS
 	int "Interval between the telemetry reports of the sample in milliseconds"

@@ -40,7 +40,8 @@ The flow of the sample is the sequence an application follows:
 5. **Transport.** `sirena_lwm2m_transport_start()` starts the binding that the
    server URI and the security mode select.
 6. **Registration.** `sirena_lwm2m_transport_register()` registers the client.
-   The registration carries the mandatory objects only.
+   The registration carries the mandatory objects and the Firmware Update
+   object (5), which the sample enables.
 7. **Telemetry.** The sample writes a value with `sirena_lwm2m_set_value()` and
    publishes it with `sirena_lwm2m_notify_resource()`. The setter applies the
    write in the engine thread, so the value the client sends to the observers
@@ -53,8 +54,8 @@ The telemetry of the sample is the Device 9 Battery Level, which it lowers by
 five on every report. The Device 9 resource belongs to the optional resources
 of the Device object, so the sample enables
 `CONFIG_SIRENA_LWM2M_OBJECT_DEVICE_OPTIONAL`. The v1 object registry accepts
-the mandatory objects 0, 1 and 3 only, so an application cannot register an
-object of its own yet. A real application replaces the simulated battery
+the mandatory objects 0, 1 and 3 and the Firmware Update object (5), so an
+application cannot register an object of its own yet. A real application replaces the simulated battery
 level with the value of its own sensor, on a resource it owns.
 
 The sample also enables the Firmware Update object (5) and implements its
@@ -216,7 +217,7 @@ copy of it.
 
 | Assertion | What it proves |
 | --- | --- |
-| The peer receives the registration and its payload carries `</1/0>` and `</3/0>` and no `</0/0>` | The client registers and the registration holds the mandatory objects only. |
+| The peer receives the registration and its payload carries `</1/0>`, `</3/0>` and `</5/0>` and no `</0/0>` | The client registers and the registration holds the mandatory objects and the Firmware Update object. |
 | The registration carries `ep=sirena-sample-test`, `lwm2m=1.2`, `lt=300` and `b=U` | The endpoint name, the version, the lifetime and the binding of the registration reach the server. |
 | The peer observes `/3/0/9` and receives the notification of the sample | The telemetry of the sample reaches the observer of the server. |
 | The notification is a confirmable message and carries a value the sample publishes | The notification follows the observation of RFC 7641 and carries the current value. |
