@@ -905,8 +905,10 @@ are documented in [Protocol Core](protocol.md).
 npm run test:coap
 npm run test:coap-override
 npm run test:dtls
+npm run test:dtls-firmware
 npm run test:dtls-nosec
 npm run test:protocol
+npm run test:protocol-firmware
 npm run test:mqtt
 ```
 
