@@ -152,5 +152,12 @@ verifies LwM2M `1.2`. See [the conformance guide](docs/conformance.md).
 
 ## Reference
 
+The client carries the optional Firmware Update object (5). It is enabled with
+`CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL` on a CoAP or DTLS
+transport, and it is push only: the server writes the package and the
+application owns the storage, the validation, the installation and the
+restart. See [Built-in LwM2M Objects](docs/objects.md) for the object, the
+application contract and the bounds.
+
 * [The Zephyr Project. Zephyr](https://github.com/zephyrproject-rtos/zephyr) - a
 new generation, scalable, optimized, secure RTOS for multiple hardware architectures

@@ -50,7 +50,7 @@ Resources registered only when the matching Kconfig symbol is enabled:
 | `CONFIG_SIRENA_LWM2M_OBJECT_SECURITY_OPTIONAL` | Security (0) | 6, 7, 8, 9, 11, 12, 13, 14, 15, 17, 22, 23, 24, 26, 28, 29, 30 |
 | `CONFIG_SIRENA_LWM2M_OBJECT_SERVER_OPTIONAL` | Server (1) | 2, 3, 4, 5 |
 | `CONFIG_SIRENA_LWM2M_OBJECT_DEVICE_OPTIONAL` | Device (3) | 5, 9, 10, 12, 13, 14, 15, 20, 21 |
-| `CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL` | Firmware Update (5) | 0 (Package, Opaque, W), 1 (Package URI, String, RW), 2 (Update, execute), 3 (State, Integer, R), 5 (Result, Integer, R), 6 (Package Name, String, R), 7 (Package Version, String, R), 9 (Delivery Method, Integer, R - push only) |
+| `CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL` | Firmware Update (5) | 0, 1, 2, 3, 5, 6, 7, 9 — see [Firmware Update object](#firmware-update-object-5) |
 
 Device 13 Current Time is stored as `SIRENA_LWM2M_VALUE_INTEGER` holding seconds
 since the Unix epoch.
@@ -273,6 +273,234 @@ The provisioning writes through the typed setters, so it belongs to the engine
 context as well. The application calls it before it starts the transport, when
 the engine thread does not run yet.
 
+## Firmware Update object (5)
+
+The Firmware Update object (OMNA id 5) is opt-in. It is compiled and
+registered only when `CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL` is
+enabled, which requires a CoAP-style transport
+(`CONFIG_SIRENA_LWM2M_TRANSPORT_COAP` or
+`CONFIG_SIRENA_LWM2M_TRANSPORT_DTLS`). The object belongs to the CoAP and
+DTLS bindings: the MQTT registration payload never advertises it. The public
+header is
+`src/include/sirena/lwm2m/firmware_update.h` and the implementation is
+`src/lib/sirena_lwm2m_firmware_update.c`.
+
+The module is transport grade: it carries the protocol, the resources and the
+state machine, and it owns no image, no flash and no reboot. The client never
+reboots on its own: the reboot stays the decision of the server through the
+Device 4 Reboot resource.
+
+### Delivery
+
+The delivery is push only: the server writes the package to resource 0.
+There is no pull mode and no HTTP fetcher. The Package URI (resource 1) is
+stored and read back, never fetched, and the Delivery Method (resource 9)
+reads `1` (push only).
+
+### Resources
+
+Registered when `CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL` is
+enabled, all on instance 0:
+
+| Resource | Name | Type | Access |
+| --- | --- | --- | --- |
+| 0 | Package | Opaque | W |
+| 1 | Package URI | String | RW |
+| 2 | Update | None | execute |
+| 3 | State | Integer | R |
+| 5 | Result | Integer | R |
+| 6 | Package Name | String | R |
+| 7 | Package Version | String | R |
+| 9 | Delivery Method | Integer | R (push only) |
+
+### OMNA values
+
+State (resource 3): `0` `IDLE`, `1` `DOWNLOADING`, `2` `DOWNLOADED`, `3`
+`UPDATING`.
+
+Result (resource 5): `0` no error / initial, `1` not enough storage space,
+`2` out of memory, `3` invalid package type, `4` invalid signature,
+`5` invalid package, `6` unsupported protocol, `7` invalid version,
+`8` firmware update not supported, `9` invalid URI, `10` firmware not
+installed, `11` invalid state.
+
+Delivery Method (resource 9): `1` push only.
+
+### Application contract
+
+The application hands the callbacks to the module once, through
+`sirena_lwm2m_firmware_update_register()`. The module stores the pointer, so
+the caller keeps the struct alive. A `NULL` callback is allowed and simply
+skipped.
+
+```c
+struct sirena_lwm2m_firmware_update_callbacks {
+    void (*begin)(size_t total_size, void *user_data);
+    void (*chunk)(const void *data, size_t length, void *user_data);
+    void (*complete)(void *user_data);
+    bool (*install)(const char *name, const char *version, void *user_data);
+    void (*fail)(enum sirena_lwm2m_firmware_update_result result,
+                 void *user_data);
+};
+
+int sirena_lwm2m_firmware_update_register(
+    const struct sirena_lwm2m_firmware_update_callbacks *callbacks,
+    void *user_data);
+```
+
+- `begin`: fires when the server starts writing the package resource and
+  carries the size of the package. A total size of zero means the server did
+  not announce one, so the client cannot tell a truncated package from a
+  complete one in that case.
+- `chunk`: carries the bytes of one piece of the package. The buffer points
+  into the CoAP payload and is only valid for the duration of the callback; the
+  application must copy what it needs.
+- `complete`: fires when the package has been received in full.
+- `install`: fires when the server executes the Update resource and asks the
+  application to install the package named `name` with version `version`. Both
+  are empty strings when the application never supplied any. It returns `true`
+  when the application accepts the installation and `false` when it refuses.
+- `fail`: fires when a transfer is aborted, that is when the size cap is
+  exceeded, when the received bytes do not match the announced size, or when
+  the server resets an open transfer with an empty write. Its `result`
+  argument reports the cause:
+  `SIRENA_LWM2M_FIRMWARE_UPDATE_RESULT_NOT_ENOUGH_SPACE` for a size cap
+  violation and `SIRENA_LWM2M_FIRMWARE_UPDATE_RESULT_INVALID_PACKAGE` for a
+  truncated transfer. It can fire without a preceding `begin`, when the
+  transfer is refused before it starts. A block that the client refuses — a
+  block that does not continue the transfer or a block that is larger than the
+  effective block size limit — does not abort the transfer: the client
+  answers the server and the transfer stays open, so the server can continue
+  it with the next block.
+
+The application supplies the package name and version it stored:
+
+```c
+int sirena_lwm2m_firmware_update_set_package_info(const char *name,
+                                                  const char *version);
+```
+
+The application reports the outcome of an installation:
+
+```c
+int sirena_lwm2m_firmware_update_report_result(
+    enum sirena_lwm2m_firmware_update_result result);
+```
+
+A report is accepted only while the state is `UPDATING`; otherwise it returns
+`-EINVAL`. The module does not lock its state: the application calls this
+function either from inside the `install` callback or after it returns, and
+never while a package transfer is running.
+
+The application resets the state machine when a package is abandoned:
+
+```c
+int sirena_lwm2m_firmware_update_reset(void);
+```
+
+The package name, the package version and the package URI are bounded by
+their Kconfig symbols; a longer string is refused with `-ENOMEM`.
+
+Resetting returns the state to idle and clears the Update Result resource, so
+that an abandoned package cannot be installed later. A transfer in flight is
+abandoned: the application is told through the `fail` callback and the Update
+Result resource reads invalid package. The server triggers the reset with an
+empty write of the package resource.
+
+The execute of the Update resource is accepted only while the state is
+`DOWNLOADED`; otherwise the protocol layer answers `4.05 Method Not Allowed`
+(`-ENOTSUP`) and the Update Result resource is left untouched, so a result
+the server has not read yet is not overwritten. On acceptance the state moves
+to `UPDATING` and `install` is invoked. The application then owns the outcome
+and must call `sirena_lwm2m_firmware_update_report_result()` exactly once. A
+refusal (`false`) is treated as a failed installation: the module stores
+`SIRENA_LWM2M_FIRMWARE_UPDATE_RESULT_NOT_SUPPORTED` (8) and returns the state
+to idle, unless the application has already reported an outcome of its own from
+inside the `install` callback. When no `install` callback is registered the
+installation fails the same way.
+
+### Flow of an update
+
+The state machine is `IDLE -> DOWNLOADING -> DOWNLOADED -> UPDATING -> IDLE`.
+A failure returns the state to idle with a result code. An empty write of the
+package resource resets the state machine to idle: it clears the result, or
+reports the invalid package when it abandons a transfer that was in flight.
+
+1. The server reads the State resource and gets the state `IDLE`.
+2. The server writes the package to resource 0.
+3. The state moves to `DOWNLOADING` (`1`) while the transfer runs, and the
+   module notifies the application through `begin` and `chunk`.
+4. When the package has been received in full the state moves to
+   `DOWNLOADED` (`2`) and the module calls `complete`.
+5. The server executes resource 2 (Update). The state moves to `UPDATING`
+   (`3`) and the module calls `install` with the stored package name and
+   version.
+6. The application validates and installs, then calls
+   `sirena_lwm2m_firmware_update_report_result()`; the state returns to
+   `IDLE` (`0`) and the result is stored.
+7. The server reads the result and the state back.
+
+The module never publishes the State itself. An application that wants the
+server to see the transitions publishes them with
+`sirena_lwm2m_notify_resource()` from the thread that handles the request, so
+that the server sees a transition while it runs.
+
+### Bounds, limits and block-wise reception
+
+- One transfer is in flight at a time. `transfer_start` returns `-EBUSY`
+  when a transfer is already in flight.
+- The size cap `CONFIG_SIRENA_LWM2M_FIRMWARE_PACKAGE_SIZE_MAX` (default
+  `256`) bounds the total number of bytes the client accepts in one transfer.
+  A transfer whose announced size or whose running total crosses this limit is
+  aborted, the state returns to idle and the result is set to not enough space.
+  The client answers the server with `4.13 Request Entity Too Large` when the
+  cap is crossed in a block and with `4.00 Bad Request` when it is crossed in
+  a single message.
+- A total size of zero means the server did not announce one; the client then
+  cannot tell a truncated package from a complete one. The announced size
+  arrives in the CoAP Size1 option of the first block.
+- `transfer_end` returns `-EINVAL` and reports an invalid package failure when
+  the received bytes do not match the announced size. The client answers the
+  server with `4.00 Bad Request`.
+- The block size `CONFIG_SIRENA_LWM2M_COAP_BLOCK_SIZE` (default `64`) is
+  bounded by the CoAP message buffer. The effective size is the configured
+  value rounded down to a valid CoAP block size, a power of two from 16 to
+  1024, and capped at half of `CONFIG_SIRENA_LWM2M_COAP_MESSAGE_MAX`, so that
+  a block plus the CoAP header always fits the message buffer. A larger block
+  is refused with an error response instead of being silently dropped.
+- A package that fits into one message needs no block: the server writes it
+  in a single request. Such a write is bounded by the CoAP message buffer,
+  `CONFIG_SIRENA_LWM2M_COAP_MESSAGE_MAX`, so with the default size cap of
+  `256` the cap is already reachable in a single message.
+- The block-wise reception lives in the CoAP endpoint,
+  `src/lib/sirena_lwm2m_coap_endpoint.c`. The protocol core stays transport
+  neutral and knows nothing of blocks. See
+  [Transport Bindings](transport.md).
+
+### What the support does not cover
+
+- No pull mode and no HTTP fetcher. The Package URI is stored and read back
+  only.
+- No firmware over MQTT. The Firmware Update object belongs to the CoAP and
+  DTLS bindings and the MQTT registration payload never advertises it. The
+  MQTT binding has no block-wise transfer of large payloads at all.
+- No flash access in the module, no image storage and no reboot. The
+  application owns the bytes, the storage, the validation, the installation and
+  the restart.
+
+### Configuration
+
+The Firmware Update buffers and limits come from Kconfig as well; the
+[Storage](#storage) table of this guide lists them with their defaults. The
+package URI, name and version are bounded by
+`CONFIG_SIRENA_LWM2M_PROTOCOL_VALUE_MAX`, the size cap runs from 1 to
+65536 bytes, and the block size runs from 16 to
+`CONFIG_SIRENA_LWM2M_COAP_MESSAGE_MAX`.
+
+`sirena_lwm2m_firmware_update_init()` is called by
+`sirena_lwm2m_objects_init()`. It resets the module state, so the application
+must not call it.
+
 ## Thread safety
 
 The objects API shares the thread-safety contract of the object registry: it is
@@ -300,6 +528,12 @@ the announced LwM2M version come from Kconfig:
 | `CONFIG_SIRENA_LWM2M_SERVER_STRING_MAX` | Server-side strings such as the binding | 32 |
 | `CONFIG_SIRENA_LWM2M_DEVICE_STRING_MAX` | Device metadata strings | 32 |
 | `CONFIG_SIRENA_LWM2M_LWM2M_VERSION` | The LwM2M version the client announces in the registration | 1.2 |
+| `CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL` | Enables the Firmware Update object (5) and its registration. It depends on `CONFIG_SIRENA_LWM2M_TRANSPORT_COAP` or `CONFIG_SIRENA_LWM2M_TRANSPORT_DTLS`. | `n` |
+| `CONFIG_SIRENA_LWM2M_FIRMWARE_PACKAGE_URI_MAX` | Buffer that holds the stored package URI | 32 |
+| `CONFIG_SIRENA_LWM2M_FIRMWARE_PACKAGE_NAME_MAX` | Buffer that holds the package name the application supplies | 32 |
+| `CONFIG_SIRENA_LWM2M_FIRMWARE_PACKAGE_VERSION_MAX` | Buffer that holds the package version the application supplies | 32 |
+| `CONFIG_SIRENA_LWM2M_FIRMWARE_PACKAGE_SIZE_MAX` | Total bytes accepted in one firmware package transfer | 256 |
+| `CONFIG_SIRENA_LWM2M_COAP_BLOCK_SIZE` | CoAP block size in bytes for firmware package reception | 64 |
 
 `CONFIG_SIRENA_LWM2M_MAX_RESOURCES_PER_INSTANCE` defaults to 16 and rises to 25
 when `CONFIG_SIRENA_LWM2M_OBJECT_SECURITY_OPTIONAL` or
