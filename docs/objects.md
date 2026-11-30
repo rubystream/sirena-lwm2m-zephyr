@@ -453,11 +453,15 @@ that the server sees a transition while it runs.
   `256`) bounds the total number of bytes the client accepts in one transfer.
   A transfer whose announced size or whose running total crosses this limit is
   aborted, the state returns to idle and the result is set to not enough space.
+  The client answers the server with `4.13 Request Entity Too Large` when the
+  cap is crossed in a block and with `4.00 Bad Request` when it is crossed in
+  a single message.
 - A total size of zero means the server did not announce one; the client then
   cannot tell a truncated package from a complete one. The announced size
   arrives in the CoAP Size1 option of the first block.
 - `transfer_end` returns `-EINVAL` and reports an invalid package failure when
-  the received bytes do not match the announced size.
+  the received bytes do not match the announced size. The client answers the
+  server with `4.00 Bad Request`.
 - The block size `CONFIG_SIRENA_LWM2M_COAP_BLOCK_SIZE` (default `64`) is
   bounded by the CoAP message buffer. The effective size is the configured
   value rounded down to a valid CoAP block size, a power of two from 16 to
@@ -478,8 +482,8 @@ that the server sees a transition while it runs.
 - No pull mode and no HTTP fetcher. The Package URI is stored and read back
   only.
 - No firmware over MQTT. The Firmware Update object belongs to the CoAP and
-  DTLS bindings; the MQTT registration payload never advertises it. The MQTT
-  binding has no block-wise transfer of large payloads at all.
+  DTLS bindings and the MQTT registration payload never advertises it. The
+  MQTT binding has no block-wise transfer of large payloads at all.
 - No flash access in the module, no image storage and no reboot. The
   application owns the bytes, the storage, the validation, the installation and
   the restart.
