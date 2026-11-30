@@ -325,7 +325,6 @@ ZTEST(sirena_lwm2m_firmware_update, test_execute_invokes_install)
     zassert_equal(rc, 0, "execute failed");
     zassert_equal(install_calls, 1, "install not invoked");
 
-    /* NULL callback is skipped */
     rc = sirena_lwm2m_firmware_update_register(NULL, NULL);
     zassert_equal(rc, 0, "register failed");
     rc = sirena_lwm2m_execute(5U, 0U, SIRENA_LWM2M_FIRMWARE_UPDATE_UPDATE_RESOURCE, NULL, 0U);
