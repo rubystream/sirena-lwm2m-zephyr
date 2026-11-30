@@ -57,13 +57,11 @@ static struct sirena_lwm2m_coap_observer observers[CONFIG_SIRENA_LWM2M_MAX_OBSER
 #if IS_ENABLED(CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL)
 static bool firmware_transfer_active;
 static uint32_t firmware_expected_block;
-#endif
+
 static void endpoint_firmware_transfer_reset(void)
 {
-#if IS_ENABLED(CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL)
     firmware_transfer_active = false;
     firmware_expected_block = 0U;
-#endif
 }
 
 static uint8_t endpoint_firmware_transfer_error_code(int rc)
@@ -76,6 +74,7 @@ static uint8_t endpoint_firmware_transfer_error_code(int rc)
     }
     return COAP_RESPONSE_CODE_INTERNAL_ERROR;
 }
+#endif
 
 static uint8_t receive_buffer[CONFIG_SIRENA_LWM2M_COAP_MESSAGE_MAX];
 static uint8_t send_buffer[CONFIG_SIRENA_LWM2M_COAP_MESSAGE_MAX];

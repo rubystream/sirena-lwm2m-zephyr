@@ -618,14 +618,22 @@ int sirena_lwm2m_protocol_execute(const struct sirena_lwm2m_protocol_request *re
                            ? request->content_format
                            : (uint16_t)SIRENA_LWM2M_PREFERRED_CONTENT_FORMAT;
 
-        rc = sirena_lwm2m_codec_decode(write_format, resource->type,
-                                       request->payload, request->payload_length,
-                                       protocol_values, &value_count);
-        if (rc != 0) {
-            protocol_set_status(response,
-                                rc == -ENOTSUP ? SIRENA_LWM2M_STATUS_UNSUPPORTED_CONTENT_FORMAT
-                                               : SIRENA_LWM2M_STATUS_BAD_REQUEST);
-            return 0;
+        if (request->payload_length == 0U && resource->type == SIRENA_LWM2M_VALUE_OPAQUE) {
+            protocol_values[0].type = SIRENA_LWM2M_VALUE_OPAQUE;
+            protocol_values[0].data.opaque.value = request->payload;
+            protocol_values[0].data.opaque.length = 0U;
+            value_count = 1U;
+            rc = 0;
+        } else {
+            rc = sirena_lwm2m_codec_decode(write_format, resource->type,
+                                           request->payload, request->payload_length,
+                                           protocol_values, &value_count);
+            if (rc != 0) {
+                protocol_set_status(response,
+                                    rc == -ENOTSUP ? SIRENA_LWM2M_STATUS_UNSUPPORTED_CONTENT_FORMAT
+                                                   : SIRENA_LWM2M_STATUS_BAD_REQUEST);
+                return 0;
+            }
         }
 
         if (value_count != 1U) {
