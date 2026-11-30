@@ -22,8 +22,12 @@ creates instance 0 of each and adds their resources with the value type and the
 server-facing access mode from the OMNA registry. It is idempotent: calling it
 again after `sirena_lwm2m_registry_init()` succeeds without duplicating resources.
 
-`sirena_lwm2m_object_enabled()` returns `true` for object ids 0, 1 and 3 and
-`false` for every other id. No other object is implemented in this version.
+`sirena_lwm2m_object_enabled()` returns `true` for object ids 0, 1 and 3 and,
+when `CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL` is enabled, for
+object id 5. `false` is returned for every other id. The Firmware Update object
+is documented in its public header
+`src/include/sirena/lwm2m/firmware_update.h` and gated by
+`CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL`.
 
 ## Resource sets
 
@@ -46,6 +50,7 @@ Resources registered only when the matching Kconfig symbol is enabled:
 | `CONFIG_SIRENA_LWM2M_OBJECT_SECURITY_OPTIONAL` | Security (0) | 6, 7, 8, 9, 11, 12, 13, 14, 15, 17, 22, 23, 24, 26, 28, 29, 30 |
 | `CONFIG_SIRENA_LWM2M_OBJECT_SERVER_OPTIONAL` | Server (1) | 2, 3, 4, 5 |
 | `CONFIG_SIRENA_LWM2M_OBJECT_DEVICE_OPTIONAL` | Device (3) | 5, 9, 10, 12, 13, 14, 15, 20, 21 |
+| `CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL` | Firmware Update (5) | 0 (Package, Opaque, W), 1 (Package URI, String, RW), 2 (Update, execute), 3 (State, Integer, R), 5 (Result, Integer, R), 6 (Package Name, String, R), 7 (Package Version, String, R), 9 (Delivery Method, Integer, R - push only) |
 
 Device 13 Current Time is stored as `SIRENA_LWM2M_VALUE_INTEGER` holding seconds
 since the Unix epoch.

@@ -1,4 +1,5 @@
 #include <sirena/lwm2m/objects.h>
+#include <sirena/lwm2m/firmware_update.h>
 #include <sirena/lwm2m/engine.h>
 #include <sirena/lwm2m/object_registry.h>
 #include <zephyr/sys/util.h>
@@ -465,10 +466,10 @@ static int resources_add(uint16_t object_id, uint16_t instance_id,
 int sirena_lwm2m_objects_init(void)
 {
     size_t i;
+    int rc;
 
     for (i = 0U; i < ARRAY_SIZE(object_definitions); ++i) {
         const struct sirena_lwm2m_object_definition *definition = &object_definitions[i];
-        int rc;
 
         rc = sirena_lwm2m_register_object(definition->object_id, false);
         if (rc != 0) {
@@ -486,6 +487,13 @@ int sirena_lwm2m_objects_init(void)
             return rc;
         }
     }
+
+#if IS_ENABLED(CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL)
+    rc = sirena_lwm2m_firmware_update_init();
+    if (rc != 0) {
+        return rc;
+    }
+#endif
 
     return 0;
 }

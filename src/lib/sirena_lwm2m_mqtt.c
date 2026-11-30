@@ -15,6 +15,9 @@
 #include <zephyr/net/net_ip.h>
 #include <zephyr/net/socket.h>
 #include <zephyr/sys/util.h>
+#if IS_ENABLED(CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL)
+#include <sirena/lwm2m/firmware_update.h>
+#endif
 #include <mbedtls/ssl_ciphersuites.h>
 #include <errno.h>
 #include <math.h>
@@ -1122,10 +1125,15 @@ static int mqtt_register(void)
         .has_payload = true,
     };
     const char *endpoint_name = sirena_lwm2m_transport_endpoint_name();
+    uint16_t excluded_object_id = SIRENA_LWM2M_LINK_FORMAT_NO_EXCLUSION;
     size_t link_length = 0U;
     int64_t lifetime;
     uint32_t result = 0U;
     int rc;
+
+#if IS_ENABLED(CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL)
+    excluded_object_id = SIRENA_LWM2M_FIRMWARE_UPDATE_OBJECT_ID;
+#endif
 
     if (endpoint_name[0] == '\0') {
         return -EINVAL;
@@ -1138,7 +1146,7 @@ static int mqtt_register(void)
     }
 
     rc = sirena_lwm2m_link_format_objects(registration_payload, sizeof(registration_payload),
-                                          &link_length);
+                                          &link_length, excluded_object_id);
     if (rc != 0) {
         return rc;
     }

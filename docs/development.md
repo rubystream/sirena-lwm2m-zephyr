@@ -84,6 +84,8 @@ A successful run prints `sirena zephyr smoke ok`.
 | Build and run codec tests | `npm run test:codec` |
 | Build and run objects tests | `npm run test:objects` |
 | Build and run objects tests with optional resources | `npm run test:objects-optional` |
+| Build and run firmware-update tests | `npm run test:firmware-update` |
+| Build and run protocol tests with firmware update | `npm run test:protocol-firmware` |
 | Build and run CoAP transport tests | `npm run test:coap` |
 | Build and run CoAP transport tests with a larger CoAP option length | `npm run test:coap-override` |
 | Build and run DTLS transport tests | `npm run test:dtls` |

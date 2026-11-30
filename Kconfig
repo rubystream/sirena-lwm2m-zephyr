@@ -85,6 +85,18 @@ config SIRENA_LWM2M_OBJECT_DEVICE_OPTIONAL
 	bool "Enable optional Device object (3) resources"
 	default n
 
+config SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL
+	bool "Enable Firmware Update object (5)"
+	default n
+	depends on SIRENA_LWM2M_TRANSPORT_COAP || SIRENA_LWM2M_TRANSPORT_DTLS
+	help
+	  Enables the optional LwM2M Firmware Update object. The client
+	  carries the object and forwards a server-written package to the
+	  application through the firmware update callback contract.
+	  Requires a CoAP-style transport; the object belongs to the CoAP
+	  and DTLS bindings and the MQTT registration payload never
+	  advertises it.
+
 config SIRENA_LWM2M_LWM2M_VERSION
 	string "LwM2M version the client announces in the registration"
 	default "1.2"
@@ -135,6 +147,36 @@ config SIRENA_LWM2M_DEVICE_STRING_MAX
 	int "Maximum length of a device metadata string"
 	default 32
 	range 8 512
+
+config SIRENA_LWM2M_FIRMWARE_PACKAGE_URI_MAX
+	int "Maximum length of the Firmware Update package URI"
+	default 32
+	range 8 SIRENA_LWM2M_PROTOCOL_VALUE_MAX
+	depends on SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL
+	help
+	  Size of the buffer that holds the stored package URI. The limit
+	  stays within the protocol value limit, because the server reads
+	  the resource back over the wire.
+
+config SIRENA_LWM2M_FIRMWARE_PACKAGE_NAME_MAX
+	int "Maximum length of the Firmware Update package name"
+	default 32
+	range 8 SIRENA_LWM2M_PROTOCOL_VALUE_MAX
+	depends on SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL
+	help
+	  Size of the buffer that holds the package name the application
+	  supplies. The limit stays within the protocol value limit,
+	  because the server reads the resource back over the wire.
+
+config SIRENA_LWM2M_FIRMWARE_PACKAGE_VERSION_MAX
+	int "Maximum length of the Firmware Update package version"
+	default 32
+	range 8 SIRENA_LWM2M_PROTOCOL_VALUE_MAX
+	depends on SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL
+	help
+	  Size of the buffer that holds the package version the
+	  application supplies. The limit stays within the protocol value
+	  limit, because the server reads the resource back over the wire.
 
 config SIRENA_LWM2M_ENGINE_QUEUE_SIZE
 	int "Maximum number of queued engine requests"

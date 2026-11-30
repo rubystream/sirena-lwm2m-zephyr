@@ -12,6 +12,7 @@ struct sirena_lwm2m_link_format_context {
     char *buffer;
     size_t capacity;
     size_t length;
+    uint16_t excluded_object_id;
     bool server_present;
     bool device_present;
 };
@@ -22,6 +23,10 @@ static int link_format_append(uint16_t object_id, uint16_t instance_id, void *us
     int written;
 
     if (object_id == SIRENA_LWM2M_SECURITY_OBJECT_ID) {
+        return 0;
+    }
+
+    if (object_id == context->excluded_object_id) {
         return 0;
     }
 
@@ -42,12 +47,14 @@ static int link_format_append(uint16_t object_id, uint16_t instance_id, void *us
     return 0;
 }
 
-int sirena_lwm2m_link_format_objects(char *buffer, size_t capacity, size_t *length)
+int sirena_lwm2m_link_format_objects(char *buffer, size_t capacity, size_t *length,
+                                     uint16_t excluded_object_id)
 {
     struct sirena_lwm2m_link_format_context context = {
         .buffer = buffer,
         .capacity = capacity,
         .length = 0U,
+        .excluded_object_id = excluded_object_id,
     };
     int rc;
 

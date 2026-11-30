@@ -15,6 +15,12 @@ if(CONFIG_SIRENA_LWM2M)
     )
 endif()
 
+if(CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL)
+    zephyr_library_sources(
+        src/lib/sirena_lwm2m_firmware_update.c
+    )
+endif()
+
 if(CONFIG_SIRENA_LWM2M_TRANSPORT_COAP OR CONFIG_SIRENA_LWM2M_TRANSPORT_DTLS)
     zephyr_library_sources(
         src/lib/sirena_lwm2m_coap_endpoint.c
