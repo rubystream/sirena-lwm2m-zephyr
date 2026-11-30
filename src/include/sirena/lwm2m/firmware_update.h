@@ -81,19 +81,6 @@ enum sirena_lwm2m_firmware_update_delivery_method {
  *          when the application never supplied any. The callback returns true
  *          when the application accepts the installation and false when it
  *          refuses it.
- *
- * The execute is accepted only while the State is DOWNLOADED; otherwise the
- * protocol layer answers 4.05 Method Not Allowed (-ENOTSUP) and the Update
- * Result resource is left untouched, so a result the server has not read yet
- * is not overwritten. On acceptance the State moves to UPDATING and install
- * is invoked. The application then owns the outcome: it must call
- * sirena_lwm2m_firmware_update_report_result() exactly once, which stores
- * the result and returns the State to idle. A refusal (false) is treated as
- * a failed installation: the module stores
- * SIRENA_LWM2M_FIRMWARE_UPDATE_RESULT_NOT_SUPPORTED (8) and returns the
- * State to idle, unless the application has already reported an outcome of
- * its own from inside the install callback. When no install callback is
- * registered the installation fails the same way.
  * fail: fires whenever a transfer is aborted (size cap exceeded, truncated or
  *       otherwise broken transfer). Its result argument reports the cause:
  *       SIRENA_LWM2M_FIRMWARE_UPDATE_RESULT_NOT_ENOUGH_SPACE for a size cap
@@ -102,6 +89,19 @@ enum sirena_lwm2m_firmware_update_delivery_method {
  *       to idle and sets the Update Result resource accordingly. The callback
  *       can fire without a preceding begin, when the transfer is refused
  *       before it starts.
+ *
+ * The execute of the Update resource is accepted only while the State is
+ * DOWNLOADED; otherwise the protocol layer answers 4.05 Method Not Allowed
+ * (-ENOTSUP) and the Update Result resource is left untouched, so a result the
+ * server has not read yet is not overwritten. On acceptance the State moves to
+ * UPDATING and install is invoked. The application then owns the outcome: it
+ * must call sirena_lwm2m_firmware_update_report_result() exactly once, which
+ * stores the result and returns the State to idle. A refusal (false) is
+ * treated as a failed installation: the module stores
+ * SIRENA_LWM2M_FIRMWARE_UPDATE_RESULT_NOT_SUPPORTED (8) and returns the State
+ * to idle, unless the application has already reported an outcome of its own
+ * from inside the install callback. When no install callback is registered the
+ * installation fails the same way.
  *
  * A NULL callback is allowed and simply skipped.
  */

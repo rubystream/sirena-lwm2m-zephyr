@@ -2750,7 +2750,6 @@ static bool peer_firmware_install_cb(const char *name, const char *version, void
     (void)version;
     (void)user_data;
     peer_firmware_install_calls++;
-    (void)sirena_lwm2m_firmware_update_report_result(SIRENA_LWM2M_FIRMWARE_UPDATE_RESULT_NONE);
     return true;
 }
 
@@ -2781,6 +2780,15 @@ ZTEST(sirena_lwm2m_protocol, test_firmware_update_execute_through_peer)
     zassert_equal(rc, 0, "execute request failed: %d", rc);
     zassert_equal(peer_capture.code, COAP_RESPONSE_CODE_CHANGED, "unexpected response code");
     zassert_equal(peer_firmware_install_calls, 1, "install not invoked");
+
+    rc = peer_request(COAP_METHOD_GET, "/5/0/3", 0U, NULL, 0U, NULL, 0U, -1, NULL);
+    zassert_equal(rc, 0, "state read failed: %d", rc);
+    zassert_equal(peer_capture.code, COAP_RESPONSE_CODE_CONTENT, "unexpected response code");
+    state = peer_decode_integer(SIRENA_LWM2M_FIRMWARE_UPDATE_STATE_RESOURCE, NULL);
+    zassert_equal(state, SIRENA_LWM2M_FIRMWARE_UPDATE_STATE_UPDATING, "state mismatch");
+
+    rc = sirena_lwm2m_firmware_update_report_result(SIRENA_LWM2M_FIRMWARE_UPDATE_RESULT_NONE);
+    zassert_equal(rc, 0, "report failed: %d", rc);
 
     rc = peer_request(COAP_METHOD_GET, "/5/0/3", 0U, NULL, 0U, NULL, 0U, -1, NULL);
     zassert_equal(rc, 0, "state read failed: %d", rc);
