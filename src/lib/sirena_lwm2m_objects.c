@@ -591,23 +591,17 @@ int sirena_lwm2m_objects_init(void)
         }
 
         if (definition->object_id == SIRENA_LWM2M_SECURITY_OBJECT_ID) {
-            size_t inst_index;
-            for (inst_index = 0U; inst_index < CONFIG_SIRENA_LWM2M_SECURITY_INSTANCES; ++inst_index) {
-                rc = security_account_instance((uint16_t)inst_index);
-                if (rc != 0 && rc != -EEXIST) {
-                    return rc;
-                }
+            rc = security_account_instance(0U);
+            if (rc != 0 && rc != -EEXIST) {
+                return rc;
             }
             continue;
         }
 
         if (definition->object_id == SIRENA_LWM2M_SERVER_OBJECT_ID) {
-            size_t inst_index;
-            for (inst_index = 0U; inst_index < CONFIG_SIRENA_LWM2M_SERVER_INSTANCES; ++inst_index) {
-                rc = server_account_instance((uint16_t)inst_index);
-                if (rc != 0 && rc != -EEXIST) {
-                    return rc;
-                }
+            rc = server_account_instance(0U);
+            if (rc != 0 && rc != -EEXIST) {
+                return rc;
             }
             continue;
         }
@@ -1085,6 +1079,16 @@ int sirena_lwm2m_provision_instance(const struct sirena_lwm2m_provisioning *prov
     }
 
     rc = objects_ensure();
+    if (rc != 0) {
+        return rc;
+    }
+
+    rc = sirena_lwm2m_objects_ensure_instance(SIRENA_LWM2M_SECURITY_OBJECT_ID, instance_id);
+    if (rc != 0) {
+        return rc;
+    }
+
+    rc = sirena_lwm2m_objects_ensure_instance(SIRENA_LWM2M_SERVER_OBJECT_ID, instance_id);
     if (rc != 0) {
         return rc;
     }

@@ -12,6 +12,8 @@
 #include <string.h>
 
 #define SIRENA_LWM2M_PREFERRED_CONTENT_FORMAT CONFIG_SIRENA_LWM2M_PREFERRED_CONTENT_FORMAT
+#define SIRENA_LWM2M_SECURITY_OBJECT_ID 0U
+#define SIRENA_LWM2M_SERVER_OBJECT_ID 1U
 
 static uint8_t protocol_raw[CONFIG_SIRENA_LWM2M_PROTOCOL_VALUE_MAX];
 static struct sirena_lwm2m_codec_value protocol_values[CONFIG_SIRENA_LWM2M_CODEC_MAX_VALUES];
@@ -1373,6 +1375,12 @@ int sirena_lwm2m_protocol_bootstrap_write(uint16_t object_id, uint16_t instance_
                     local_skipped++;
                     continue;
                 }
+            }
+
+            if (target_object != SIRENA_LWM2M_SECURITY_OBJECT_ID &&
+                target_object != SIRENA_LWM2M_SERVER_OBJECT_ID) {
+                local_skipped++;
+                continue;
             }
 
             rc = sirena_lwm2m_objects_ensure_instance(target_object, target_instance);

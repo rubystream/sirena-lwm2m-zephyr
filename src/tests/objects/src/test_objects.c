@@ -658,9 +658,9 @@ ZTEST(sirena_lwm2m_objects, test_bootstrap_delete_protects_device)
     rc = sirena_lwm2m_find_instance(DEVICE_OBJECT_ID, 0U, &instance);
     zassert_equal(rc, 0, "device instance removed");
 
-    rc = sirena_lwm2m_bootstrap_delete(SECURITY_OBJECT_ID, 1U);
+    rc = sirena_lwm2m_bootstrap_delete(SECURITY_OBJECT_ID, 0U);
     zassert_equal(rc, 0, "security bootstrap delete failed");
-    rc = sirena_lwm2m_find_instance(SECURITY_OBJECT_ID, 1U, &instance);
+    rc = sirena_lwm2m_find_instance(SECURITY_OBJECT_ID, 0U, &instance);
     zassert_equal(rc, -ENOENT, "security instance not removed");
 }
 
