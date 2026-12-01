@@ -19,9 +19,33 @@
 #define SIRENA_LWM2M_BOOTSTRAP_PATH "/bs"
 #define SIRENA_LWM2M_BOOTSTRAP_PATH_MAX (CONFIG_SIRENA_LWM2M_ENDPOINT_NAME_MAX + 32U)
 
+static K_MUTEX_DEFINE(bootstrap_lock);
+static bool bootstrap_claimed;
 static bool bootstrap_session_active;
 static bool bootstrap_step_applied;
 static size_t bootstrap_skipped;
+
+static int bootstrap_claim(void)
+{
+    int rc = 0;
+
+    k_mutex_lock(&bootstrap_lock, K_FOREVER);
+    if (bootstrap_claimed) {
+        rc = -EALREADY;
+    } else {
+        bootstrap_claimed = true;
+    }
+    k_mutex_unlock(&bootstrap_lock);
+
+    return rc;
+}
+
+static void bootstrap_release(void)
+{
+    k_mutex_lock(&bootstrap_lock, K_FOREVER);
+    bootstrap_claimed = false;
+    k_mutex_unlock(&bootstrap_lock);
+}
 
 bool sirena_lwm2m_bootstrap_session_active(void)
 {
@@ -121,23 +145,23 @@ int sirena_lwm2m_bootstrap_session(struct sirena_lwm2m_bootstrap_result *result)
 
     rc = find_bootstrap_account(&bootstrap_security);
     if (rc != 0) {
-        return rc;
+        goto out;
     }
 
     rc = sirena_lwm2m_get_string(SIRENA_LWM2M_SECURITY_OBJECT_ID, bootstrap_security,
                                  SIRENA_LWM2M_SECURITY_URI_RESOURCE, server_uri, &uri_length);
     if (rc != 0) {
-        return rc;
+        goto out;
     }
 
     rc = sirena_lwm2m_uri_scheme(server_uri, &scheme);
     if (rc != 0) {
-        return rc;
+        goto out;
     }
 
     rc = sirena_lwm2m_uri_server_address_for(bootstrap_security, &storage, scheme);
     if (rc != 0) {
-        return rc;
+        goto out;
     }
 
 #if IS_ENABLED(CONFIG_SIRENA_LWM2M_TRANSPORT_COAP)
@@ -147,11 +171,12 @@ int sirena_lwm2m_bootstrap_session(struct sirena_lwm2m_bootstrap_result *result)
         rc = sirena_lwm2m_get_integer(SIRENA_LWM2M_SECURITY_OBJECT_ID, bootstrap_security,
                                       SIRENA_LWM2M_SECURITY_MODE_RESOURCE, &mode);
         if (rc != 0) {
-            return rc;
+            goto out;
         }
 
         if (mode != SIRENA_LWM2M_SECURITY_MODE_NOSEC) {
-            return -ENOTSUP;
+            rc = -ENOTSUP;
+            goto out;
         }
     }
 #endif
@@ -160,7 +185,8 @@ int sirena_lwm2m_bootstrap_session(struct sirena_lwm2m_bootstrap_result *result)
                        sirena_lwm2m_transport_endpoint_name(),
                        (unsigned int)CONFIG_SIRENA_LWM2M_PREFERRED_CONTENT_FORMAT);
     if (written < 0 || (size_t)written >= sizeof(path)) {
-        return -ENOMEM;
+        rc = -ENOMEM;
+        goto out;
     }
 
     bootstrap_session_active = true;
@@ -172,13 +198,13 @@ int sirena_lwm2m_bootstrap_session(struct sirena_lwm2m_bootstrap_result *result)
     bootstrap_session_active = false;
 
     if (rc != 0) {
-        return rc;
+        goto out;
     }
 
     rc = sirena_lwm2m_objects_select_management_account(&management_security,
                                                         &management_server);
     if (rc != 0) {
-        return rc;
+        goto out;
     }
 
     result->status = SIRENA_LWM2M_STATUS_CHANGED;
@@ -186,18 +212,29 @@ int sirena_lwm2m_bootstrap_session(struct sirena_lwm2m_bootstrap_result *result)
     result->server_instance = management_server;
     result->skipped = bootstrap_skipped;
 
-    return 0;
+out:
+    bootstrap_release();
+
+    return rc;
 }
 
 int sirena_lwm2m_bootstrap(struct sirena_lwm2m_bootstrap_result *result)
 {
+    int rc;
+
     if (result == NULL) {
         return -EINVAL;
     }
 
-    if (bootstrap_session_active) {
-        return -EALREADY;
+    rc = bootstrap_claim();
+    if (rc != 0) {
+        return rc;
     }
 
-    return sirena_lwm2m_transport_bootstrap(result);
+    rc = sirena_lwm2m_transport_bootstrap(result);
+    if (rc != 0) {
+        bootstrap_release();
+    }
+
+    return rc;
 }

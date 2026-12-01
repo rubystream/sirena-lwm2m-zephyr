@@ -2935,6 +2935,7 @@ ZTEST(sirena_lwm2m_protocol, test_server_initiated_bootstrap_is_refused)
 }
 #endif
 
+
 #if IS_ENABLED(CONFIG_SIRENA_LWM2M_BOOTSTRAP)
 static struct sirena_lwm2m_bootstrap_result bootstrap_result;
 static struct sirena_lwm2m_bootstrap_result second_result;
@@ -3018,4 +3019,39 @@ ZTEST(sirena_lwm2m_protocol, test_bootstrap_receives_an_account_and_registers_wi
 			 "the registration does not carry the management account: %s",
 			 peer_register_payload);
 }
+
+#if IS_ENABLED(CONFIG_SIRENA_LWM2M_TEST_BOOTSTRAP_TIMEOUT)
+ZTEST(sirena_lwm2m_protocol, test_bootstrap_step_timeout_is_bounded)
+{
+	struct sirena_lwm2m_provisioning provisioning = {
+		.server_uri = server_uri,
+		.security_mode = SIRENA_LWM2M_SECURITY_MODE_NOSEC,
+		.short_server_id = 1U,
+		.lifetime = PEER_LIFETIME,
+		.binding = "U",
+	};
+	struct k_thread bootstrap_worker;
+	int rc;
+
+	rc = sirena_lwm2m_provision_instance(&provisioning, 0U, true);
+	zassert_equal(rc, 0, "the bootstrap account provisioning failed: %d", rc);
+
+	rc = sirena_lwm2m_coap_set_endpoint_name(PEER_ENDPOINT_NAME);
+	zassert_equal(rc, 0, "endpoint name rejected: %d", rc);
+
+	peer_bootstrap_received = false;
+	k_sem_reset(&peer_bootstrap_semaphore);
+
+	bootstrap_rc = -EINPROGRESS;
+	k_thread_create(&bootstrap_worker, bootstrap_stack, 2048, bootstrap_thread, NULL, NULL, NULL,
+			K_PRIO_PREEMPT(4), 0, K_NO_WAIT);
+
+	rc = k_sem_take(&peer_bootstrap_semaphore, K_SECONDS(10));
+	zassert_equal(rc, 0, "the peer received no bootstrap request");
+
+	rc = k_thread_join(&bootstrap_worker, K_SECONDS(20));
+	zassert_equal(rc, 0, "the bootstrap did not finish");
+	zassert_equal(bootstrap_rc, -ETIMEDOUT, "the step timeout was not reported");
+}
+#endif
 #endif

@@ -478,17 +478,17 @@ static void rebind_security_resources(size_t instance_index)
     for (r = 0U; r < ARRAY_SIZE(security_resources); ++r) {
         uint8_t *data = security_instance_resources[instance_index][r].data;
 
-        if (data == security_instances[0].server_uri) {
+        if (data == (uint8_t *)security_instances[0].server_uri) {
             data = security_instances[instance_index].server_uri;
-        } else if (data == security_instances[0].identity) {
+        } else if (data == (uint8_t *)security_instances[0].identity) {
             data = security_instances[instance_index].identity;
-        } else if (data == security_instances[0].server_public_key) {
+        } else if (data == (uint8_t *)security_instances[0].server_public_key) {
             data = security_instances[instance_index].server_public_key;
-        } else if (data == security_instances[0].secret_key) {
+        } else if (data == (uint8_t *)security_instances[0].secret_key) {
             data = security_instances[instance_index].secret_key;
         }
 #if IS_ENABLED(CONFIG_SIRENA_LWM2M_OBJECT_SECURITY_OPTIONAL)
-        else if (data == security_instances[0].sms_binding_key_parameters) {
+        else if (data == (uint8_t *)security_instances[0].sms_binding_key_parameters) {
             data = security_instances[instance_index].sms_binding_key_parameters;
         } else if (data == security_instances[0].sms_binding_secret_key) {
             data = security_instances[instance_index].sms_binding_secret_key;
@@ -511,7 +511,7 @@ static void rebind_server_resources(size_t instance_index)
     for (r = 0U; r < ARRAY_SIZE(server_resources); ++r) {
         uint8_t *data = server_instance_resources[instance_index][r].data;
 
-        if (data == server_instances[0].binding) {
+        if (data == (uint8_t *)server_instances[0].binding) {
             data = server_instances[instance_index].binding;
         }
         server_instance_resources[instance_index][r].data = data;
@@ -694,6 +694,17 @@ int sirena_lwm2m_object_create_instance(uint16_t object_id, uint16_t instance_id
 
 int sirena_lwm2m_objects_create_instance(uint16_t object_id, uint16_t instance_id)
 {
+    return create_object_instance(object_id, instance_id);
+}
+
+int sirena_lwm2m_objects_ensure_instance(uint16_t object_id, uint16_t instance_id)
+{
+    struct sirena_lwm2m_instance *instance = NULL;
+
+    if (sirena_lwm2m_find_instance(object_id, instance_id, &instance) == 0) {
+        return 0;
+    }
+
     return create_object_instance(object_id, instance_id);
 }
 

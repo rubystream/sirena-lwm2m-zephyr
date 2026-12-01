@@ -1274,7 +1274,6 @@ int sirena_lwm2m_notify_resource(uint16_t object_id, uint16_t instance_id,
     return sirena_lwm2m_engine_submit(SIRENA_LWM2M_ENGINE_OPERATION_NOTIFY, &notify);
 }
 
-
 #if IS_ENABLED(CONFIG_SIRENA_LWM2M_BOOTSTRAP)
 static void protocol_bootstrap_value(const struct sirena_lwm2m_codec_value *codec,
                                      struct sirena_lwm2m_value *value)
@@ -1362,8 +1361,26 @@ int sirena_lwm2m_protocol_bootstrap_write(uint16_t object_id, uint16_t instance_
                 path = target;
             }
 
-            if (protocol_path_status(path, &target_object, &target_instance,
-                                     &target_resource) != 0) {
+            {
+                int64_t path_status = protocol_path_status(path, &target_object,
+                                                           &target_instance, &target_resource);
+
+                if (path_status == 400) {
+                    return -EINVAL;
+                }
+
+                if (path_status != 0) {
+                    local_skipped++;
+                    continue;
+                }
+            }
+
+            rc = sirena_lwm2m_objects_ensure_instance(target_object, target_instance);
+            if (rc == -ENOMEM) {
+                return -ENOMEM;
+            }
+
+            if (rc != 0) {
                 local_skipped++;
                 continue;
             }
@@ -1397,6 +1414,11 @@ int sirena_lwm2m_protocol_bootstrap_write(uint16_t object_id, uint16_t instance_
 
         if (!has_resource) {
             return -EINVAL;
+        }
+
+        rc = sirena_lwm2m_objects_ensure_instance(object_id, instance_id);
+        if (rc != 0) {
+            return rc;
         }
 
         rc = sirena_lwm2m_find_resource(object_id, instance_id, resource_id, &resource);

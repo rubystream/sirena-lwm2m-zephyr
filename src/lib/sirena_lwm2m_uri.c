@@ -124,7 +124,6 @@ int sirena_lwm2m_uri_server_address_for(uint16_t security_instance,
     return 0;
 }
 
-
 int sirena_lwm2m_uri_server_address(struct net_sockaddr_storage *storage,
                                     enum sirena_lwm2m_uri_scheme scheme)
 {

@@ -483,15 +483,24 @@ config SIRENA_LWM2M_SECURITY_INSTANCES
 	int "Maximum number of Security object (0) instances"
 	default 2
 	range 1 32
+	help
+	  How many Security object instances the account store holds.
+	  Two by default: one bootstrap account and one management
+	  account.
 
 config SIRENA_LWM2M_SERVER_INSTANCES
 	int "Maximum number of Server object (1) instances"
 	default 2
 	range 1 32
+	help
+	  How many Server object instances the account store holds.
+	  Two by default: one bootstrap account and one management
+	  account.
 
 rsource "src/samples/lwm2m_client/Kconfig.sample"
 
 rsource "src/tests/conformance/Kconfig.conformance"
+rsource "src/tests/protocol/Kconfig.protocol"
 
 endif
 

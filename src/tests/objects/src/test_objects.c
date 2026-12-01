@@ -711,4 +711,23 @@ ZTEST(sirena_lwm2m_objects, test_provisioning_keeps_every_account)
     zassert_equal(lifetime, 600, "the management lifetime changed");
 }
 
+ZTEST(sirena_lwm2m_objects, test_bootstrap_write_refuses_a_full_account_table)
+{
+    size_t skipped = 0U;
+    struct sirena_lwm2m_value value = {
+        .type = SIRENA_LWM2M_VALUE_STRING,
+        .data.string = { .value = "x", .length = 1U },
+    };
+    struct sirena_lwm2m_bootstrap_record record = {
+        .object_id = SECURITY_OBJECT_ID,
+        .instance_id = CONFIG_SIRENA_LWM2M_SECURITY_INSTANCES,
+        .resource_id = 0U,
+        .value = &value,
+    };
+    int rc;
+
+    rc = sirena_lwm2m_bootstrap_write(&record, 1U, &skipped);
+    zassert_equal(rc, -ENOMEM, "a write beyond the account table was accepted");
+}
+
 ZTEST_SUITE(sirena_lwm2m_objects, NULL, NULL, reset_module, NULL, NULL);
