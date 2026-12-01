@@ -294,6 +294,19 @@ static void endpoint_handle_response(struct coap_packet *packet, const struct ne
     endpoint_complete_response(packet);
 }
 
+static bool endpoint_is_bootstrap_request(struct coap_packet *packet)
+{
+    struct coap_option options[SIRENA_LWM2M_COAP_PATH_OPTIONS];
+    int found;
+
+    found = coap_find_options(packet, COAP_OPTION_URI_PATH, options, ARRAY_SIZE(options));
+    if (found != 1) {
+        return false;
+    }
+
+    return options[0].len == 2U && memcmp(options[0].value, "bs", 2U) == 0;
+}
+
 int sirena_lwm2m_coap_endpoint_parse_path(const struct coap_packet *packet, uint16_t *path,
                                            size_t capacity, size_t *count)
 {
@@ -446,6 +459,13 @@ static void endpoint_handle_request(struct coap_packet *packet, const struct net
 
     response_type = request_type == COAP_TYPE_CON ? COAP_TYPE_ACK : COAP_TYPE_NON_CON;
     response_message_id = request_type == COAP_TYPE_CON ? message_id : coap_next_id();
+
+    if (endpoint_is_bootstrap_request(packet)) {
+        (void)endpoint_send_message(response_type, response_message_id, token_length, token,
+                                    COAP_RESPONSE_CODE_NOT_IMPLEMENTED, false, 0U, -1, NULL, 0U,
+                                    peer, peer_length);
+        return;
+    }
 
     rc = sirena_lwm2m_coap_endpoint_parse_path(packet, path, ARRAY_SIZE(path), &path_count);
     if (rc != 0 || path_count == 0U || path_count > SIRENA_LWM2M_COAP_PATH_SEGMENTS) {

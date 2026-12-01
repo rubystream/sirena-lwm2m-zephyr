@@ -2920,6 +2920,19 @@ ZTEST(sirena_lwm2m_protocol, test_firmware_update_refused_through_peer)
 }
 #endif
 
+ZTEST(sirena_lwm2m_protocol, test_server_initiated_bootstrap_is_refused)
+{
+	int rc;
+
+	rc = peer_register();
+	zassert_equal(rc, 0, "registration failed");
+
+	rc = peer_request(COAP_METHOD_POST, "/bs", 0U, NULL, 0U, NULL, 0U, -1, NULL);
+	zassert_equal(rc, 0, "bootstrap request failed: %d", rc);
+	zassert_equal(peer_capture.code, COAP_RESPONSE_CODE_NOT_IMPLEMENTED,
+		      "unexpected response code");
+}
+
 #if IS_ENABLED(CONFIG_SIRENA_LWM2M_BOOTSTRAP)
 static struct sirena_lwm2m_bootstrap_result bootstrap_result;
 static int bootstrap_rc;
