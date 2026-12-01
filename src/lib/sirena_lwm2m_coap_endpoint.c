@@ -1,4 +1,7 @@
 #include "sirena_lwm2m_coap_endpoint.h"
+#if IS_ENABLED(CONFIG_SIRENA_LWM2M_BOOTSTRAP)
+#include <sirena/lwm2m/bootstrap.h>
+#endif
 #include <sirena/lwm2m/protocol.h>
 #include <sirena/lwm2m/codec.h>
 #include <zephyr/kernel.h>
@@ -18,6 +21,8 @@
 #define SIRENA_LWM2M_COAP_PATH_OPTIONS (SIRENA_LWM2M_COAP_PATH_SEGMENTS + 1)
 #define SIRENA_LWM2M_COAP_OPTIONS 16
 #define SIRENA_LWM2M_COAP_TOKEN_LENGTH 4
+#define SIRENA_LWM2M_SECURITY_OBJECT_ID 0U
+#define SIRENA_LWM2M_SERVER_OBJECT_ID 1U
 
 struct sirena_lwm2m_coap_observer {
     bool used;
@@ -791,6 +796,27 @@ static void endpoint_handle_request(struct coap_packet *packet, const struct net
                                          COAP_RESPONSE_CODE_CHANGED, block1_raw, peer, peer_length);
             return;
         }
+    }
+#endif
+
+#if IS_ENABLED(CONFIG_SIRENA_LWM2M_BOOTSTRAP)
+    if (sirena_lwm2m_bootstrap_session_active() &&
+        (protocol_request.operation == SIRENA_LWM2M_OPERATION_WRITE) &&
+        (path[0] == SIRENA_LWM2M_SECURITY_OBJECT_ID ||
+         path[0] == SIRENA_LWM2M_SERVER_OBJECT_ID)) {
+        size_t skipped = 0U;
+        int rc = sirena_lwm2m_bootstrap_apply_write(path[0], path[1], payload, payload_length,
+                                                     protocol_request.content_format, &skipped);
+        if (rc == 0) {
+            (void)endpoint_send_message(response_type, response_message_id, token_length, token,
+                                        COAP_RESPONSE_CODE_CHANGED, false, 0U, -1, NULL, 0U, peer,
+                                        peer_length);
+            return;
+        }
+        (void)endpoint_send_message(response_type, response_message_id, token_length, token,
+                                    COAP_RESPONSE_CODE_BAD_REQUEST, false, 0U, -1, NULL, 0U, peer,
+                                    peer_length);
+        return;
     }
 #endif
 

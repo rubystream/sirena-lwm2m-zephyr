@@ -18,6 +18,7 @@ enum sirena_lwm2m_engine_operation {
     SIRENA_LWM2M_ENGINE_OPERATION_NOTIFY,
     SIRENA_LWM2M_ENGINE_OPERATION_SEND,
     SIRENA_LWM2M_ENGINE_OPERATION_SET_VALUE,
+    SIRENA_LWM2M_ENGINE_OPERATION_BOOTSTRAP,
 };
 
 typedef int (*sirena_lwm2m_engine_handler_t)(enum sirena_lwm2m_engine_operation operation,

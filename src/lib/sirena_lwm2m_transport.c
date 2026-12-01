@@ -4,6 +4,9 @@
 #include <sirena/lwm2m/objects.h>
 #include <sirena/lwm2m/protocol.h>
 #include <sirena/lwm2m/transport.h>
+#if IS_ENABLED(CONFIG_SIRENA_LWM2M_BOOTSTRAP)
+#include <sirena/lwm2m/bootstrap.h>
+#endif
 #include <zephyr/kernel.h>
 #include <zephyr/sys/util.h>
 #include <errno.h>
@@ -349,6 +352,15 @@ static int transport_dispatch(enum sirena_lwm2m_engine_operation operation, void
         return sirena_lwm2m_set_value(request->object_id, request->instance_id,
                                       request->resource_id, request->value);
     }
+    case SIRENA_LWM2M_ENGINE_OPERATION_BOOTSTRAP: {
+#if IS_ENABLED(CONFIG_SIRENA_LWM2M_BOOTSTRAP)
+        struct sirena_lwm2m_bootstrap_result *result = payload;
+
+        return sirena_lwm2m_bootstrap_session(result);
+#else
+        return -ENOTSUP;
+#endif
+    }
     default:
         return -EINVAL;
     }
@@ -450,3 +462,17 @@ int sirena_lwm2m_transport_start(void)
 {
     return transport_submit(SIRENA_LWM2M_ENGINE_OPERATION_START);
 }
+
+#if IS_ENABLED(CONFIG_SIRENA_LWM2M_BOOTSTRAP)
+int sirena_lwm2m_transport_bootstrap(struct sirena_lwm2m_bootstrap_result *result)
+{
+    int rc;
+
+    rc = sirena_lwm2m_transport_engine_ensure();
+    if (rc != 0) {
+        return rc;
+    }
+
+    return sirena_lwm2m_engine_submit(SIRENA_LWM2M_ENGINE_OPERATION_BOOTSTRAP, result);
+}
+#endif
