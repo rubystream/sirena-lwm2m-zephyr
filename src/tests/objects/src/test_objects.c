@@ -730,4 +730,26 @@ ZTEST(sirena_lwm2m_objects, test_bootstrap_write_refuses_a_full_account_table)
     zassert_equal(rc, -ENOMEM, "a write beyond the account table was accepted");
 }
 
+ZTEST(sirena_lwm2m_objects, test_bootstrap_write_refuses_a_value_that_does_not_fit)
+{
+    static char oversized[CONFIG_SIRENA_LWM2M_SERVER_URI_MAX + 1U];
+    size_t skipped = 0U;
+    struct sirena_lwm2m_value value = {
+        .type = SIRENA_LWM2M_VALUE_STRING,
+        .data.string = { .value = oversized, .length = sizeof(oversized) },
+    };
+    struct sirena_lwm2m_bootstrap_record record = {
+        .object_id = SECURITY_OBJECT_ID,
+        .instance_id = 0U,
+        .resource_id = 0U,
+        .value = &value,
+    };
+    int rc;
+
+    memset(oversized, 'x', sizeof(oversized));
+
+    rc = sirena_lwm2m_bootstrap_write(&record, 1U, &skipped);
+    zassert_equal(rc, -ENOMEM, "a value that does not fit the buffer was accepted");
+}
+
 ZTEST_SUITE(sirena_lwm2m_objects, NULL, NULL, reset_module, NULL, NULL);

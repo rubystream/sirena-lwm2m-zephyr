@@ -23,6 +23,7 @@ static K_MUTEX_DEFINE(bootstrap_lock);
 static bool bootstrap_claimed;
 static bool bootstrap_session_active;
 static bool bootstrap_step_applied;
+static int bootstrap_step_error;
 static size_t bootstrap_skipped;
 
 static int bootstrap_claim(void)
@@ -92,6 +93,8 @@ int sirena_lwm2m_bootstrap_apply_write(uint16_t object_id, uint16_t instance_id,
                                                has_resource, content_format, payload,
                                                payload_length, &count);
     if (rc != 0) {
+        bootstrap_step_error = rc;
+        bootstrap_step_applied = true;
         return rc;
     }
 
@@ -191,11 +194,16 @@ int sirena_lwm2m_bootstrap_session(struct sirena_lwm2m_bootstrap_result *result)
 
     bootstrap_session_active = true;
     bootstrap_step_applied = false;
+    bootstrap_step_error = 0;
     bootstrap_skipped = 0U;
 
     rc = bootstrap_exchange(&storage, path);
 
     bootstrap_session_active = false;
+
+    if (rc == 0 && bootstrap_step_error != 0) {
+        rc = bootstrap_step_error;
+    }
 
     if (rc != 0) {
         goto out;

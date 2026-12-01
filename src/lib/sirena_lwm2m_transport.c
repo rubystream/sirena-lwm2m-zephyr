@@ -361,6 +361,13 @@ static int transport_dispatch(enum sirena_lwm2m_engine_operation operation, void
             return -EINVAL;
         }
 
+        if (transport_binding != SIRENA_LWM2M_TRANSPORT_BINDING_COAP) {
+            rc = transport_start_binding(SIRENA_LWM2M_TRANSPORT_BINDING_COAP);
+            if (rc != 0) {
+                return rc;
+            }
+        }
+
         rc = sirena_lwm2m_bootstrap_session(result);
         if (rc != 0) {
             return rc;
