@@ -549,4 +549,62 @@ ZTEST(sirena_lwm2m_objects, test_provisioning_rejects_invalid_input)
     zassert_equal(rc, 0, "supported security mode rejected");
 }
 
+
+ZTEST(sirena_lwm2m_objects, test_bootstrap_write_applies_read_only)
+{
+    char text[64];
+    size_t length;
+    int rc;
+
+    rc = sirena_lwm2m_set(SECURITY_OBJECT_ID, 0U, 0U, "blocked", 7U);
+    zassert_equal(rc, -ENOTSUP, "management write to read-only resource accepted");
+
+    rc = sirena_lwm2m_bootstrap_write(SECURITY_OBJECT_ID, 0U, 0U, "bs-uri", 6U);
+    zassert_equal(rc, 0, "bootstrap write to read-only resource failed");
+
+    length = sizeof(text);
+    rc = sirena_lwm2m_get_string(SECURITY_OBJECT_ID, 0U, 0U, text, &length);
+    zassert_equal(rc, 0, "read back failed");
+    zassert_true(strcmp(text, "bs-uri") == 0, "stored value mismatch");
+}
+
+ZTEST(sirena_lwm2m_objects, test_bootstrap_write_creates_instance)
+{
+    struct sirena_lwm2m_instance *instance;
+    char text[64];
+    size_t length;
+    int rc;
+
+    rc = sirena_lwm2m_bootstrap_write(SECURITY_OBJECT_ID, 1U, 0U, "new-uri", 7U);
+    zassert_equal(rc, 0, "bootstrap write failed");
+
+    rc = sirena_lwm2m_find_instance(SECURITY_OBJECT_ID, 1U, &instance);
+    zassert_equal(rc, 0, "instance not created");
+
+    length = sizeof(text);
+    rc = sirena_lwm2m_get_string(SECURITY_OBJECT_ID, 1U, 0U, text, &length);
+    zassert_equal(rc, 0, "read back failed");
+    zassert_true(strcmp(text, "new-uri") == 0, "stored value mismatch");
+}
+
+ZTEST(sirena_lwm2m_objects, test_bootstrap_write_skips_unimplemented)
+{
+    int rc;
+
+    rc = sirena_lwm2m_bootstrap_write(SECURITY_OBJECT_ID, 0U, 16U, "x", 1U);
+    zassert_equal(rc, -ENOTSUP, "unimplemented resource not skipped");
+}
+
+ZTEST(sirena_lwm2m_objects, test_bootstrap_delete_protects_device)
+{
+    struct sirena_lwm2m_instance *instance;
+    int rc;
+
+    rc = sirena_lwm2m_delete_object_instance(DEVICE_OBJECT_ID, 0U);
+    zassert_equal(rc, -ENOTSUP, "device delete accepted");
+
+    rc = sirena_lwm2m_find_instance(DEVICE_OBJECT_ID, 0U, &instance);
+    zassert_equal(rc, 0, "device instance removed");
+}
+
 ZTEST_SUITE(sirena_lwm2m_objects, NULL, NULL, reset_module, NULL, NULL);

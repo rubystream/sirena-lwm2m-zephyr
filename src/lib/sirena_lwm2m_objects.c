@@ -638,6 +638,10 @@ static int create_object_instance(uint16_t object_id, uint16_t instance_id)
 
 static int delete_object_instance(uint16_t object_id, uint16_t instance_id)
 {
+    if (object_id == SIRENA_LWM2M_DEVICE_OBJECT_ID) {
+        return -ENOTSUP;
+    }
+
     return sirena_lwm2m_delete_instance(object_id, instance_id);
 }
 
@@ -1101,6 +1105,57 @@ int sirena_lwm2m_provision_instance(const struct sirena_lwm2m_provisioning *prov
 int sirena_lwm2m_provision(const struct sirena_lwm2m_provisioning *provisioning)
 {
     return sirena_lwm2m_provision_instance(provisioning, 0U, false);
+}
+
+static int bootstrap_write(uint16_t object_id, uint16_t instance_id,
+                           uint16_t resource_id, const void *buffer, size_t length)
+{
+    struct sirena_lwm2m_instance *instance;
+    int rc;
+
+    if (buffer == NULL && length > 0U) {
+        return -EINVAL;
+    }
+
+    rc = sirena_lwm2m_find_instance(object_id, instance_id, &instance);
+    if (rc != 0) {
+        const struct sirena_lwm2m_object_definition *definition;
+
+        definition = find_object_definition(object_id);
+        if (definition == NULL) {
+            return -ENOENT;
+        }
+
+        rc = create_object_instance(object_id, instance_id);
+        if (rc != 0) {
+            return rc;
+        }
+    }
+
+    rc = sirena_lwm2m_find_resource(object_id, instance_id, resource_id, NULL);
+    if (rc != 0) {
+        return -ENOTSUP;
+    }
+
+    return sirena_lwm2m_set_bootstrap(object_id, instance_id, resource_id, buffer, length);
+}
+
+int sirena_lwm2m_bootstrap_write(uint16_t object_id, uint16_t instance_id,
+                                 uint16_t resource_id, const void *buffer, size_t length)
+{
+    return bootstrap_write(object_id, instance_id, resource_id, buffer, length);
+}
+
+int sirena_lwm2m_object_bootstrap_write(uint16_t object_id, uint16_t instance_id,
+                                       uint16_t resource_id, const void *buffer, size_t length)
+{
+    return bootstrap_write(object_id, instance_id, resource_id, buffer, length);
+}
+
+int sirena_lwm2m_objects_bootstrap_write(uint16_t object_id, uint16_t instance_id,
+                                        uint16_t resource_id, const void *buffer, size_t length)
+{
+    return bootstrap_write(object_id, instance_id, resource_id, buffer, length);
 }
 
 #if IS_ENABLED(CONFIG_SIRENA_LWM2M_BOOTSTRAP)
