@@ -456,6 +456,23 @@ config SIRENA_LWM2M_COAP_BLOCK_SIZE
 
 endif
 
+config SIRENA_LWM2M_BOOTSTRAP
+	bool "Enable the LwM2M bootstrap interface"
+	default n
+	help
+	  Compiles in the client-initiated bootstrap sequence. When
+	  disabled, no bootstrap code is built.
+
+config SIRENA_LWM2M_SECURITY_INSTANCES
+	int "Maximum number of Security object (0) instances"
+	default 2
+	range 1 32
+
+config SIRENA_LWM2M_SERVER_INSTANCES
+	int "Maximum number of Server object (1) instances"
+	default 2
+	range 1 32
+
 rsource "src/samples/lwm2m_client/Kconfig.sample"
 
 rsource "src/tests/conformance/Kconfig.conformance"
