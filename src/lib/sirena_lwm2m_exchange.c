@@ -93,7 +93,7 @@ int sirena_lwm2m_exchange_request(enum sirena_lwm2m_uri_scheme scheme, const cha
 
 static int server_lifetime(int64_t *lifetime)
 {
-    return sirena_lwm2m_get_integer(SIRENA_LWM2M_SERVER_OBJECT_ID, 0U,
+    return sirena_lwm2m_get_integer(SIRENA_LWM2M_SERVER_OBJECT_ID, sirena_lwm2m_objects_active_server_instance(),
                                     SIRENA_LWM2M_SERVER_LIFETIME_RESOURCE, lifetime);
 }
 
@@ -103,7 +103,7 @@ static int server_binding(char *binding, size_t capacity)
     size_t length = capacity;
     int rc;
 
-    rc = sirena_lwm2m_get_string(SIRENA_LWM2M_SERVER_OBJECT_ID, 0U,
+    rc = sirena_lwm2m_get_string(SIRENA_LWM2M_SERVER_OBJECT_ID, sirena_lwm2m_objects_active_server_instance(),
                                   SIRENA_LWM2M_SERVER_BINDING_RESOURCE, binding, &length);
     if (rc == -ENOENT) {
         length = 0U;

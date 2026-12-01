@@ -202,13 +202,13 @@ static int transport_start_selected(void)
     int64_t mode;
     int rc;
 
-    rc = sirena_lwm2m_get_string(SIRENA_LWM2M_SECURITY_OBJECT_ID, 0U,
+    rc = sirena_lwm2m_get_string(SIRENA_LWM2M_SECURITY_OBJECT_ID, sirena_lwm2m_objects_active_security_instance(),
                                  SIRENA_LWM2M_SERVER_URI_RESOURCE, uri, &length);
     if (rc != 0) {
         return rc;
     }
 
-    rc = sirena_lwm2m_get_integer(SIRENA_LWM2M_SECURITY_OBJECT_ID, 0U,
+    rc = sirena_lwm2m_get_integer(SIRENA_LWM2M_SECURITY_OBJECT_ID, sirena_lwm2m_objects_active_security_instance(),
                                   SIRENA_LWM2M_SECURITY_MODE_RESOURCE, &mode);
     if (rc != 0) {
         return rc;
@@ -255,7 +255,7 @@ static int transport_poll(int timeout_ms)
         int64_t lifetime = 0;
         int rc_lifetime;
 
-        rc_lifetime = sirena_lwm2m_get_integer(SIRENA_LWM2M_SERVER_OBJECT_ID, 0U,
+        rc_lifetime = sirena_lwm2m_get_integer(SIRENA_LWM2M_SERVER_OBJECT_ID, sirena_lwm2m_objects_active_server_instance(),
                                                SIRENA_LWM2M_SERVER_LIFETIME_RESOURCE,
                                                &lifetime);
         if (rc_lifetime == 0 && lifetime > 0) {

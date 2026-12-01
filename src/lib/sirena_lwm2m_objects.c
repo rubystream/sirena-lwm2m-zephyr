@@ -1228,6 +1228,121 @@ int sirena_lwm2m_bootstrap_delete(uint16_t object_id, uint16_t instance_id)
     return sirena_lwm2m_delete_object_instance(object_id, instance_id);
 }
 
+static uint16_t active_security_instance = 0U;
+static uint16_t active_server_instance = 0U;
+
+uint16_t sirena_lwm2m_objects_active_security_instance(void)
+{
+    return active_security_instance;
+}
+
+uint16_t sirena_lwm2m_objects_active_server_instance(void)
+{
+    return active_server_instance;
+}
+
+int sirena_lwm2m_objects_set_active_account(uint16_t security_instance,
+                                           uint16_t server_instance)
+{
+    active_security_instance = security_instance;
+    active_server_instance = server_instance;
+
+    return 0;
+}
+
+int sirena_lwm2m_objects_set_active_instances(uint16_t security_instance,
+                                             uint16_t server_instance)
+{
+    return sirena_lwm2m_objects_set_active_account(security_instance,
+                                                  server_instance);
+}
+
+int sirena_lwm2m_objects_select_management_account(uint16_t *security_instance,
+                                                  uint16_t *server_instance)
+{
+    size_t i;
+    uint16_t selected_security = 0U;
+    uint16_t selected_server = 0U;
+    bool found = false;
+
+    objects_ensure();
+
+    for (i = 0U; i < CONFIG_SIRENA_LWM2M_SECURITY_INSTANCES; ++i) {
+        bool bootstrap = false;
+        struct sirena_lwm2m_instance *server_instance_ptr = NULL;
+        int rc;
+
+        rc = sirena_lwm2m_get_boolean(SIRENA_LWM2M_SECURITY_OBJECT_ID,
+                                     (uint16_t)i, 1U, &bootstrap);
+        if (rc != 0) {
+            continue;
+        }
+
+        if (bootstrap) {
+            continue;
+        }
+
+        if (sirena_lwm2m_find_instance(SIRENA_LWM2M_SERVER_OBJECT_ID,
+                                       (uint16_t)i, &server_instance_ptr) != 0) {
+            continue;
+        }
+
+        selected_security = (uint16_t)i;
+        selected_server = (uint16_t)i;
+        found = true;
+        break;
+    }
+
+    if (!found) {
+        return -ENOENT;
+    }
+
+    if (security_instance != NULL) {
+        *security_instance = selected_security;
+    }
+    if (server_instance != NULL) {
+        *server_instance = selected_server;
+    }
+
+    sirena_lwm2m_objects_set_active_account(selected_security,
+                                           selected_server);
+
+    return 0;
+}
+
+int sirena_lwm2m_objects_find_management_account(uint16_t *security_instance,
+                                                uint16_t *server_instance)
+{
+    return sirena_lwm2m_objects_select_management_account(security_instance,
+                                                        server_instance);
+}
+
+int sirena_lwm2m_objects_activate_management_account(void)
+{
+    uint16_t security_instance = 0U;
+    uint16_t server_instance = 0U;
+    int rc;
+
+    rc = sirena_lwm2m_objects_select_management_account(&security_instance,
+                                                      &server_instance);
+    if (rc != 0) {
+        return rc;
+    }
+
+    return sirena_lwm2m_objects_set_active_account(security_instance,
+                                                  server_instance);
+}
+
+int sirena_lwm2m_objects_make_management_account_active(void)
+{
+    return sirena_lwm2m_objects_activate_management_account();
+}
+
+int sirena_lwm2m_objects_use_management_account(void)
+{
+    return sirena_lwm2m_objects_activate_management_account();
+}
+
 #if IS_ENABLED(CONFIG_SIRENA_LWM2M_BOOTSTRAP)
 int sirena_lwm2m_bootstrap(struct sirena_lwm2m_bootstrap_result *result)
 {

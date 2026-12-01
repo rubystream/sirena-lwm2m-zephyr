@@ -66,7 +66,7 @@ int sirena_lwm2m_uri_server_address(struct net_sockaddr_storage *storage,
     size_t length = sizeof(server_uri);
     int rc;
 
-    rc = sirena_lwm2m_get_string(SIRENA_LWM2M_SECURITY_OBJECT_ID, 0U,
+    rc = sirena_lwm2m_get_string(SIRENA_LWM2M_SECURITY_OBJECT_ID, sirena_lwm2m_objects_active_security_instance(),
                                  SIRENA_LWM2M_SECURITY_URI_RESOURCE, server_uri, &length);
     if (rc != 0) {
         return rc;
