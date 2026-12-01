@@ -555,12 +555,24 @@ ZTEST(sirena_lwm2m_objects, test_bootstrap_write_applies_read_only)
     char text[64];
     size_t length;
     int rc;
+    size_t skipped = 0U;
+    struct sirena_lwm2m_value value = {
+        .type = SIRENA_LWM2M_VALUE_STRING,
+        .data.string = { .value = "bs-uri", .length = 6U },
+    };
+    struct sirena_lwm2m_bootstrap_record record = {
+        .object_id = SECURITY_OBJECT_ID,
+        .instance_id = 0U,
+        .resource_id = 0U,
+        .value = &value,
+    };
 
     rc = sirena_lwm2m_set(SECURITY_OBJECT_ID, 0U, 0U, "blocked", 7U);
     zassert_equal(rc, -ENOTSUP, "management write to read-only resource accepted");
 
-    rc = sirena_lwm2m_bootstrap_write(SECURITY_OBJECT_ID, 0U, 0U, "bs-uri", 6U);
+    rc = sirena_lwm2m_bootstrap_write(&record, 1U, &skipped);
     zassert_equal(rc, 0, "bootstrap write to read-only resource failed");
+    zassert_equal(skipped, 0U, "unexpected skipped count");
 
     length = sizeof(text);
     rc = sirena_lwm2m_get_string(SECURITY_OBJECT_ID, 0U, 0U, text, &length);
@@ -574,8 +586,19 @@ ZTEST(sirena_lwm2m_objects, test_bootstrap_write_creates_instance)
     char text[64];
     size_t length;
     int rc;
+    size_t skipped = 0U;
+    struct sirena_lwm2m_value value = {
+        .type = SIRENA_LWM2M_VALUE_STRING,
+        .data.string = { .value = "new-uri", .length = 7U },
+    };
+    struct sirena_lwm2m_bootstrap_record record = {
+        .object_id = SECURITY_OBJECT_ID,
+        .instance_id = 1U,
+        .resource_id = 0U,
+        .value = &value,
+    };
 
-    rc = sirena_lwm2m_bootstrap_write(SECURITY_OBJECT_ID, 1U, 0U, "new-uri", 7U);
+    rc = sirena_lwm2m_bootstrap_write(&record, 1U, &skipped);
     zassert_equal(rc, 0, "bootstrap write failed");
 
     rc = sirena_lwm2m_find_instance(SECURITY_OBJECT_ID, 1U, &instance);
@@ -590,9 +613,38 @@ ZTEST(sirena_lwm2m_objects, test_bootstrap_write_creates_instance)
 ZTEST(sirena_lwm2m_objects, test_bootstrap_write_skips_unimplemented)
 {
     int rc;
+    size_t skipped = 0U;
+    struct sirena_lwm2m_value implemented_value = {
+        .type = SIRENA_LWM2M_VALUE_INTEGER,
+        .data.integer = 42,
+    };
+    struct sirena_lwm2m_value unimplemented_value = {
+        .type = SIRENA_LWM2M_VALUE_STRING,
+        .data.string = { .value = "x", .length = 1U },
+    };
+    struct sirena_lwm2m_bootstrap_record records[] = {
+        {
+            .object_id = SECURITY_OBJECT_ID,
+            .instance_id = 0U,
+            .resource_id = 2U,
+            .value = &implemented_value,
+        },
+        {
+            .object_id = SECURITY_OBJECT_ID,
+            .instance_id = 0U,
+            .resource_id = 16U,
+            .value = &unimplemented_value,
+        },
+    };
+    int64_t stored = 0;
 
-    rc = sirena_lwm2m_bootstrap_write(SECURITY_OBJECT_ID, 0U, 16U, "x", 1U);
-    zassert_equal(rc, -ENOTSUP, "unimplemented resource not skipped");
+    rc = sirena_lwm2m_bootstrap_write(records, 2U, &skipped);
+    zassert_equal(rc, 0, "bootstrap write failed");
+    zassert_equal(skipped, 1U, "unimplemented resource not counted");
+
+    rc = sirena_lwm2m_get_integer(SECURITY_OBJECT_ID, 0U, 2U, &stored);
+    zassert_equal(rc, 0, "read back failed");
+    zassert_equal(stored, 42, "implemented resource not applied");
 }
 
 ZTEST(sirena_lwm2m_objects, test_bootstrap_delete_protects_device)
@@ -600,11 +652,18 @@ ZTEST(sirena_lwm2m_objects, test_bootstrap_delete_protects_device)
     struct sirena_lwm2m_instance *instance;
     int rc;
 
-    rc = sirena_lwm2m_delete_object_instance(DEVICE_OBJECT_ID, 0U);
-    zassert_equal(rc, -ENOTSUP, "device delete accepted");
+    rc = sirena_lwm2m_bootstrap_delete(DEVICE_OBJECT_ID, 0U);
+    zassert_equal(rc, -ENOTSUP, "device bootstrap delete accepted");
 
     rc = sirena_lwm2m_find_instance(DEVICE_OBJECT_ID, 0U, &instance);
     zassert_equal(rc, 0, "device instance removed");
+
+    rc = sirena_lwm2m_create_object_instance(SECURITY_OBJECT_ID, 9U);
+    zassert_equal(rc, 0, "security instance create failed");
+    rc = sirena_lwm2m_bootstrap_delete(SECURITY_OBJECT_ID, 9U);
+    zassert_equal(rc, 0, "security bootstrap delete failed");
+    rc = sirena_lwm2m_find_instance(SECURITY_OBJECT_ID, 9U, &instance);
+    zassert_equal(rc, -ENOENT, "security instance not removed");
 }
 
 ZTEST_SUITE(sirena_lwm2m_objects, NULL, NULL, reset_module, NULL, NULL);

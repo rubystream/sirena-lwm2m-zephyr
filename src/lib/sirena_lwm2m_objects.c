@@ -638,10 +638,6 @@ static int create_object_instance(uint16_t object_id, uint16_t instance_id)
 
 static int delete_object_instance(uint16_t object_id, uint16_t instance_id)
 {
-    if (object_id == SIRENA_LWM2M_DEVICE_OBJECT_ID) {
-        return -ENOTSUP;
-    }
-
     return sirena_lwm2m_delete_instance(object_id, instance_id);
 }
 
@@ -1107,55 +1103,129 @@ int sirena_lwm2m_provision(const struct sirena_lwm2m_provisioning *provisioning)
     return sirena_lwm2m_provision_instance(provisioning, 0U, false);
 }
 
-static int bootstrap_write(uint16_t object_id, uint16_t instance_id,
-                           uint16_t resource_id, const void *buffer, size_t length)
+static int encode_record_buffer(const struct sirena_lwm2m_bootstrap_record *record,
+                                const void **buffer, size_t *length)
 {
-    struct sirena_lwm2m_instance *instance;
-    int rc;
-
-    if (buffer == NULL && length > 0U) {
+    if (record == NULL || record->value == NULL) {
         return -EINVAL;
     }
 
-    rc = sirena_lwm2m_find_instance(object_id, instance_id, &instance);
-    if (rc != 0) {
-        const struct sirena_lwm2m_object_definition *definition;
+    switch (record->value->type) {
+    case SIRENA_LWM2M_VALUE_BOOLEAN:
+        *buffer = &record->value->data.boolean;
+        *length = sizeof(record->value->data.boolean);
+        return 0;
+    case SIRENA_LWM2M_VALUE_INTEGER:
+        *buffer = &record->value->data.integer;
+        *length = sizeof(record->value->data.integer);
+        return 0;
+    case SIRENA_LWM2M_VALUE_UNSIGNED:
+        *buffer = &record->value->data.unsigned_integer;
+        *length = sizeof(record->value->data.unsigned_integer);
+        return 0;
+    case SIRENA_LWM2M_VALUE_STRING:
+        if (record->value->data.string.value == NULL) {
+            return -EINVAL;
+        }
+        *buffer = record->value->data.string.value;
+        *length = record->value->data.string.length;
+        return 0;
+    case SIRENA_LWM2M_VALUE_OPAQUE:
+        if (record->value->data.opaque.value == NULL &&
+            record->value->data.opaque.length > 0U) {
+            return -EINVAL;
+        }
+        *buffer = record->value->data.opaque.value;
+        *length = record->value->data.opaque.length;
+        return 0;
+    case SIRENA_LWM2M_VALUE_OBJECT_LINK: {
+        static uint8_t encode_buffer[4];
 
-        definition = find_object_definition(object_id);
-        if (definition == NULL) {
-            return -ENOENT;
+        encode_buffer[0] = (uint8_t)(record->value->data.object_link.object_id >> 8);
+        encode_buffer[1] = (uint8_t)(record->value->data.object_link.object_id & 0xFF);
+        encode_buffer[2] = (uint8_t)(record->value->data.object_link.instance_id >> 8);
+        encode_buffer[3] = (uint8_t)(record->value->data.object_link.instance_id & 0xFF);
+        *buffer = encode_buffer;
+        *length = 4U;
+        return 0;
+    }
+    default:
+        return -ENOTSUP;
+    }
+}
+
+int sirena_lwm2m_bootstrap_write(const struct sirena_lwm2m_bootstrap_record *records,
+                                 size_t count, size_t *skipped)
+{
+    size_t skip_count = 0U;
+    size_t i;
+
+    if (count > 0U && records == NULL) {
+        return -EINVAL;
+    }
+
+    for (i = 0U; i < count; ++i) {
+        const struct sirena_lwm2m_bootstrap_record *record = &records[i];
+        struct sirena_lwm2m_instance *instance = NULL;
+        struct sirena_lwm2m_resource *resource;
+        const struct sirena_lwm2m_object_definition *definition;
+        const void *buffer = NULL;
+        size_t length = 0U;
+        int rc;
+
+        if (record == NULL || record->value == NULL) {
+            return -EINVAL;
         }
 
-        rc = create_object_instance(object_id, instance_id);
+        rc = encode_record_buffer(record, &buffer, &length);
+        if (rc != 0) {
+            return rc;
+        }
+
+        rc = sirena_lwm2m_find_instance(record->object_id, record->instance_id,
+                                        &instance);
+        if (rc != 0) {
+            definition = find_object_definition(record->object_id);
+            if (definition == NULL) {
+                return -ENOENT;
+            }
+            rc = create_object_instance(record->object_id, record->instance_id);
+            if (rc != 0) {
+                return rc;
+            }
+        }
+
+        rc = sirena_lwm2m_find_resource(record->object_id, record->instance_id,
+                                        record->resource_id, &resource);
+        if (rc != 0 || resource == NULL || resource->write == NULL) {
+            skip_count++;
+            continue;
+        }
+
+        if (resource->type != record->value->type) {
+            return -EINVAL;
+        }
+
+        rc = sirena_lwm2m_set_bootstrap(record->object_id, record->instance_id,
+                                        record->resource_id, buffer, length);
         if (rc != 0) {
             return rc;
         }
     }
 
-    rc = sirena_lwm2m_find_resource(object_id, instance_id, resource_id, NULL);
-    if (rc != 0) {
+    if (skipped != NULL) {
+        *skipped = skip_count;
+    }
+    return 0;
+}
+
+int sirena_lwm2m_bootstrap_delete(uint16_t object_id, uint16_t instance_id)
+{
+    if (object_id == SIRENA_LWM2M_DEVICE_OBJECT_ID) {
         return -ENOTSUP;
     }
 
-    return sirena_lwm2m_set_bootstrap(object_id, instance_id, resource_id, buffer, length);
-}
-
-int sirena_lwm2m_bootstrap_write(uint16_t object_id, uint16_t instance_id,
-                                 uint16_t resource_id, const void *buffer, size_t length)
-{
-    return bootstrap_write(object_id, instance_id, resource_id, buffer, length);
-}
-
-int sirena_lwm2m_object_bootstrap_write(uint16_t object_id, uint16_t instance_id,
-                                       uint16_t resource_id, const void *buffer, size_t length)
-{
-    return bootstrap_write(object_id, instance_id, resource_id, buffer, length);
-}
-
-int sirena_lwm2m_objects_bootstrap_write(uint16_t object_id, uint16_t instance_id,
-                                        uint16_t resource_id, const void *buffer, size_t length)
-{
-    return bootstrap_write(object_id, instance_id, resource_id, buffer, length);
+    return sirena_lwm2m_delete_object_instance(object_id, instance_id);
 }
 
 #if IS_ENABLED(CONFIG_SIRENA_LWM2M_BOOTSTRAP)

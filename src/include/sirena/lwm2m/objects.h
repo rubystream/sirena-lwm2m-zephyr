@@ -106,12 +106,17 @@ int sirena_lwm2m_set_execute_handler(sirena_lwm2m_execute_handler_t handler,
 
 int sirena_lwm2m_provision(const struct sirena_lwm2m_provisioning *provisioning);
 
-int sirena_lwm2m_bootstrap_write(uint16_t object_id, uint16_t instance_id,
-                                   uint16_t resource_id, const void *buffer, size_t length);
-int sirena_lwm2m_object_bootstrap_write(uint16_t object_id, uint16_t instance_id,
-                                   uint16_t resource_id, const void *buffer, size_t length);
-int sirena_lwm2m_objects_bootstrap_write(uint16_t object_id, uint16_t instance_id,
-                                   uint16_t resource_id, const void *buffer, size_t length);
+struct sirena_lwm2m_bootstrap_record {
+    uint16_t object_id;
+    uint16_t instance_id;
+    uint16_t resource_id;
+    const struct sirena_lwm2m_value *value;
+};
+
+int sirena_lwm2m_bootstrap_write(const struct sirena_lwm2m_bootstrap_record *records,
+                                 size_t count, size_t *skipped);
+
+int sirena_lwm2m_bootstrap_delete(uint16_t object_id, uint16_t instance_id);
 
 int sirena_lwm2m_provision_instance(const struct sirena_lwm2m_provisioning *provisioning,
                                    uint16_t instance_id, bool bootstrap);
