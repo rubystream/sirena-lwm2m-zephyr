@@ -1250,13 +1250,6 @@ int sirena_lwm2m_objects_set_active_account(uint16_t security_instance,
     return 0;
 }
 
-int sirena_lwm2m_objects_set_active_instances(uint16_t security_instance,
-                                             uint16_t server_instance)
-{
-    return sirena_lwm2m_objects_set_active_account(security_instance,
-                                                  server_instance);
-}
-
 int sirena_lwm2m_objects_select_management_account(uint16_t *security_instance,
                                                   uint16_t *server_instance)
 {
@@ -1310,44 +1303,3 @@ int sirena_lwm2m_objects_select_management_account(uint16_t *security_instance,
     return 0;
 }
 
-int sirena_lwm2m_objects_find_management_account(uint16_t *security_instance,
-                                                uint16_t *server_instance)
-{
-    return sirena_lwm2m_objects_select_management_account(security_instance,
-                                                        server_instance);
-}
-
-int sirena_lwm2m_objects_activate_management_account(void)
-{
-    uint16_t security_instance = 0U;
-    uint16_t server_instance = 0U;
-    int rc;
-
-    rc = sirena_lwm2m_objects_select_management_account(&security_instance,
-                                                      &server_instance);
-    if (rc != 0) {
-        return rc;
-    }
-
-    return sirena_lwm2m_objects_set_active_account(security_instance,
-                                                  server_instance);
-}
-
-int sirena_lwm2m_objects_make_management_account_active(void)
-{
-    return sirena_lwm2m_objects_activate_management_account();
-}
-
-int sirena_lwm2m_objects_use_management_account(void)
-{
-    return sirena_lwm2m_objects_activate_management_account();
-}
-
-#if IS_ENABLED(CONFIG_SIRENA_LWM2M_BOOTSTRAP)
-int sirena_lwm2m_bootstrap(struct sirena_lwm2m_bootstrap_result *result)
-{
-    (void)result;
-
-    return -ENOTSUP;
-}
-#endif

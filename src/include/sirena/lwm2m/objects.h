@@ -109,12 +109,7 @@ int sirena_lwm2m_provision(const struct sirena_lwm2m_provisioning *provisioning)
 uint16_t sirena_lwm2m_objects_active_security_instance(void);
 uint16_t sirena_lwm2m_objects_active_server_instance(void);
 int sirena_lwm2m_objects_set_active_account(uint16_t security_instance, uint16_t server_instance);
-int sirena_lwm2m_objects_set_active_instances(uint16_t security_instance, uint16_t server_instance);
 int sirena_lwm2m_objects_select_management_account(uint16_t *security_instance, uint16_t *server_instance);
-int sirena_lwm2m_objects_find_management_account(uint16_t *security_instance, uint16_t *server_instance);
-int sirena_lwm2m_objects_activate_management_account(void);
-int sirena_lwm2m_objects_make_management_account_active(void);
-int sirena_lwm2m_objects_use_management_account(void);
 
 struct sirena_lwm2m_bootstrap_record {
     uint16_t object_id;
@@ -130,16 +125,5 @@ int sirena_lwm2m_bootstrap_delete(uint16_t object_id, uint16_t instance_id);
 
 int sirena_lwm2m_provision_instance(const struct sirena_lwm2m_provisioning *provisioning,
                                    uint16_t instance_id, bool bootstrap);
-
-#if IS_ENABLED(CONFIG_SIRENA_LWM2M_BOOTSTRAP)
-struct sirena_lwm2m_bootstrap_result {
-    enum sirena_lwm2m_status status;
-    uint16_t security_instance;
-    uint16_t server_instance;
-    size_t skipped;
-};
-
-int sirena_lwm2m_bootstrap(struct sirena_lwm2m_bootstrap_result *result);
-#endif
 
 #endif

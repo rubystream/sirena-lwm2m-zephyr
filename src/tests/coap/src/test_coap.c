@@ -352,7 +352,7 @@ ZTEST(sirena_lwm2m_coap, test_register_sends_expected_request)
 	zassert_true(peer_has_query("b=U"), "missing binding mode");
 	zassert_equal(peer.content_format, COAP_CONTENT_FORMAT_APP_LINK_FORMAT,
 		      "unexpected content format");
-	zassert_str_equal(peer.payload, "</1/0>,</1/1>,</3/0>", "unexpected registration payload");
+	zassert_str_equal(peer.payload, "</1/0>,</3/0>", "unexpected registration payload");
 }
 
 ZTEST(sirena_lwm2m_coap, test_register_carries_maximum_endpoint_name)

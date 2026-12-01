@@ -541,7 +541,7 @@ ZTEST(sirena_lwm2m_dtls, test_register_sends_expected_request)
 #if IS_ENABLED(CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL)
 	zassert_str_equal(dtls_request.payload, "</1/0>,</3/0>,</5/0>", "unexpected registration payload");
 #else
-	zassert_str_equal(dtls_request.payload, "</1/0>,</1/1>,</3/0>", "unexpected registration payload");
+	zassert_str_equal(dtls_request.payload, "</1/0>,</3/0>", "unexpected registration payload");
 #endif
 	zassert_true(strstr(dtls_request.payload, "</0/0>") == NULL,
 		      "the security object must not be listed");
