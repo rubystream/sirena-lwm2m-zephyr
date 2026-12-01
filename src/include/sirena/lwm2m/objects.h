@@ -111,6 +111,7 @@ uint16_t sirena_lwm2m_objects_active_server_instance(void);
 int sirena_lwm2m_objects_set_active_account(uint16_t security_instance, uint16_t server_instance);
 int sirena_lwm2m_objects_select_management_account(uint16_t *security_instance, uint16_t *server_instance);
 
+#if IS_ENABLED(CONFIG_SIRENA_LWM2M_BOOTSTRAP)
 struct sirena_lwm2m_bootstrap_record {
     uint16_t object_id;
     uint16_t instance_id;
@@ -122,6 +123,7 @@ int sirena_lwm2m_bootstrap_write(const struct sirena_lwm2m_bootstrap_record *rec
                                  size_t count, size_t *skipped);
 
 int sirena_lwm2m_bootstrap_delete(uint16_t object_id, uint16_t instance_id);
+#endif
 
 int sirena_lwm2m_provision_instance(const struct sirena_lwm2m_provisioning *provisioning,
                                    uint16_t instance_id, bool bootstrap);

@@ -1,4 +1,6 @@
+#include "sirena_lwm2m_object_registry.h"
 #include <sirena/lwm2m/object_registry.h>
+#include <zephyr/sys/util.h>
 #include <string.h>
 #include <errno.h>
 
@@ -299,6 +301,7 @@ int sirena_lwm2m_set(uint16_t object_id, uint16_t instance_id,
 		    buffer, length);
 }
 
+#if IS_ENABLED(CONFIG_SIRENA_LWM2M_BOOTSTRAP)
 static int registry_set_bootstrap_impl(uint16_t object_id, uint16_t instance_id,
 		       uint16_t resource_id, const void *buffer, size_t length)
 {
@@ -325,6 +328,7 @@ int sirena_lwm2m_set_bootstrap(uint16_t object_id, uint16_t instance_id,
 {
     return registry_set_bootstrap_impl(object_id, instance_id, resource_id, buffer, length);
 }
+#endif
 
 int sirena_lwm2m_execute(uint16_t object_id, uint16_t instance_id,
 			 uint16_t resource_id, const void *args,

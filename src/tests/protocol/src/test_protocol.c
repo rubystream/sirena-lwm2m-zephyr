@@ -2920,6 +2920,7 @@ ZTEST(sirena_lwm2m_protocol, test_firmware_update_refused_through_peer)
 }
 #endif
 
+#if IS_ENABLED(CONFIG_SIRENA_LWM2M_BOOTSTRAP)
 ZTEST(sirena_lwm2m_protocol, test_server_initiated_bootstrap_is_refused)
 {
 	int rc;
@@ -2932,9 +2933,11 @@ ZTEST(sirena_lwm2m_protocol, test_server_initiated_bootstrap_is_refused)
 	zassert_equal(peer_capture.code, COAP_RESPONSE_CODE_NOT_IMPLEMENTED,
 		      "unexpected response code");
 }
+#endif
 
 #if IS_ENABLED(CONFIG_SIRENA_LWM2M_BOOTSTRAP)
 static struct sirena_lwm2m_bootstrap_result bootstrap_result;
+static struct sirena_lwm2m_bootstrap_result second_result;
 static int bootstrap_rc;
 K_THREAD_STACK_DEFINE(bootstrap_stack, 2048);
 
@@ -2983,6 +2986,9 @@ ZTEST(sirena_lwm2m_protocol, test_bootstrap_receives_an_account_and_registers_wi
 			 "the bootstrap request names no endpoint: %s", peer_bootstrap_query);
 	zassert_not_null(strstr(peer_bootstrap_query, "pct="),
 			 "the bootstrap request states no content format: %s", peer_bootstrap_query);
+
+	rc = sirena_lwm2m_bootstrap(&second_result);
+	zassert_equal(rc, -EALREADY, "a second bootstrap was not refused");
 
 	written = snprintf(payload, sizeof(payload),
 			   "[{\"bn\":\"/0/1/\",\"n\":\"0\",\"v\":\"%s\"},"

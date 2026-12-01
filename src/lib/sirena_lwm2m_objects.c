@@ -1,6 +1,7 @@
 #include <sirena/lwm2m/objects.h>
 #include <sirena/lwm2m/firmware_update.h>
 #include <sirena/lwm2m/engine.h>
+#include "sirena_lwm2m_object_registry.h"
 #include <sirena/lwm2m/object_registry.h>
 #include <zephyr/sys/util.h>
 #include <string.h>
@@ -517,6 +518,46 @@ static void rebind_server_resources(size_t instance_index)
     }
 }
 
+static int account_instance(uint16_t object_id, uint16_t instance_id,
+                           struct sirena_lwm2m_resource_entry *entries, size_t count)
+{
+    int rc;
+
+    rc = sirena_lwm2m_create_instance(object_id, instance_id, NULL);
+    if (rc != 0 && rc != -EEXIST) {
+        return rc;
+    }
+
+    rc = resources_add(object_id, instance_id, entries, count);
+    if (rc != 0) {
+        return rc;
+    }
+
+    return 0;
+}
+
+static int security_account_instance(uint16_t instance_id)
+{
+    memcpy(security_instance_resources[instance_id], security_resources,
+           sizeof(security_resources));
+    rebind_security_resources(instance_id);
+
+    return account_instance(SIRENA_LWM2M_SECURITY_OBJECT_ID, instance_id,
+                            security_instance_resources[instance_id],
+                            ARRAY_SIZE(security_resources));
+}
+
+static int server_account_instance(uint16_t instance_id)
+{
+    memcpy(server_instance_resources[instance_id], server_resources,
+           sizeof(server_resources));
+    rebind_server_resources(instance_id);
+
+    return account_instance(SIRENA_LWM2M_SERVER_OBJECT_ID, instance_id,
+                            server_instance_resources[instance_id],
+                            ARRAY_SIZE(server_resources));
+}
+
 int sirena_lwm2m_objects_init(void)
 {
     size_t i;
@@ -536,18 +577,7 @@ int sirena_lwm2m_objects_init(void)
         if (definition->object_id == SIRENA_LWM2M_SECURITY_OBJECT_ID) {
             size_t inst_index;
             for (inst_index = 0U; inst_index < CONFIG_SIRENA_LWM2M_SECURITY_INSTANCES; ++inst_index) {
-                memcpy(security_instance_resources[inst_index], security_resources,
-                       sizeof(security_resources));
-                rebind_security_resources(inst_index);
-
-                rc = sirena_lwm2m_create_instance(definition->object_id, (uint16_t)inst_index, NULL);
-                if (rc != 0 && rc != -EEXIST) {
-                    return rc;
-                }
-
-                rc = resources_add(definition->object_id, (uint16_t)inst_index,
-                                   security_instance_resources[inst_index],
-                                   ARRAY_SIZE(security_resources));
+                rc = security_account_instance((uint16_t)inst_index);
                 if (rc != 0) {
                     return rc;
                 }
@@ -558,18 +588,7 @@ int sirena_lwm2m_objects_init(void)
         if (definition->object_id == SIRENA_LWM2M_SERVER_OBJECT_ID) {
             size_t inst_index;
             for (inst_index = 0U; inst_index < CONFIG_SIRENA_LWM2M_SERVER_INSTANCES; ++inst_index) {
-                memcpy(server_instance_resources[inst_index], server_resources,
-                       sizeof(server_resources));
-                rebind_server_resources(inst_index);
-
-                rc = sirena_lwm2m_create_instance(definition->object_id, (uint16_t)inst_index, NULL);
-                if (rc != 0 && rc != -EEXIST) {
-                    return rc;
-                }
-
-                rc = resources_add(definition->object_id, (uint16_t)inst_index,
-                                   server_instance_resources[inst_index],
-                                   ARRAY_SIZE(server_resources));
+                rc = server_account_instance((uint16_t)inst_index);
                 if (rc != 0) {
                     return rc;
                 }
@@ -625,6 +644,22 @@ static int create_object_instance(uint16_t object_id, uint16_t instance_id)
     rc = sirena_lwm2m_register_object(definition->object_id, false);
     if (rc != 0) {
         return rc;
+    }
+
+    if (definition->object_id == SIRENA_LWM2M_SECURITY_OBJECT_ID) {
+        if (instance_id >= CONFIG_SIRENA_LWM2M_SECURITY_INSTANCES) {
+            return -ENOMEM;
+        }
+
+        return security_account_instance(instance_id);
+    }
+
+    if (definition->object_id == SIRENA_LWM2M_SERVER_OBJECT_ID) {
+        if (instance_id >= CONFIG_SIRENA_LWM2M_SERVER_INSTANCES) {
+            return -ENOMEM;
+        }
+
+        return server_account_instance(instance_id);
     }
 
     rc = sirena_lwm2m_create_instance(definition->object_id, instance_id, NULL);
@@ -1022,7 +1057,7 @@ int sirena_lwm2m_provision_instance(const struct sirena_lwm2m_provisioning *prov
         return -ENOMEM;
     }
 
-    rc = sirena_lwm2m_objects_init();
+    rc = objects_ensure();
     if (rc != 0) {
         return rc;
     }
@@ -1109,6 +1144,7 @@ int sirena_lwm2m_provision(const struct sirena_lwm2m_provisioning *provisioning)
     return sirena_lwm2m_provision_instance(provisioning, 0U, false);
 }
 
+#if IS_ENABLED(CONFIG_SIRENA_LWM2M_BOOTSTRAP)
 static int encode_record_buffer(const struct sirena_lwm2m_bootstrap_record *record,
                                 const void **buffer, size_t *length)
 {
@@ -1241,6 +1277,7 @@ int sirena_lwm2m_bootstrap_delete(uint16_t object_id, uint16_t instance_id)
 
     return sirena_lwm2m_delete_object_instance(object_id, instance_id);
 }
+#endif
 
 uint16_t sirena_lwm2m_objects_active_security_instance(void)
 {

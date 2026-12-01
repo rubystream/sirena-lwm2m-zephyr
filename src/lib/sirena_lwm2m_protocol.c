@@ -21,9 +21,11 @@ static struct sirena_lwm2m_senml_record protocol_composite_records[CONFIG_SIRENA
 static struct sirena_lwm2m_codec_value protocol_composite_status[CONFIG_SIRENA_LWM2M_CODEC_MAX_VALUES];
 static struct sirena_lwm2m_codec_value protocol_composite_values[CONFIG_SIRENA_LWM2M_CODEC_MAX_VALUES];
 static uint8_t protocol_composite_raw[CONFIG_SIRENA_LWM2M_CODEC_MAX_VALUES][CONFIG_SIRENA_LWM2M_PROTOCOL_VALUE_MAX];
+#if IS_ENABLED(CONFIG_SIRENA_LWM2M_BOOTSTRAP)
 static struct sirena_lwm2m_senml_record protocol_bootstrap_records[CONFIG_SIRENA_LWM2M_CODEC_MAX_VALUES];
 static struct sirena_lwm2m_bootstrap_record protocol_bootstrap_entries[CONFIG_SIRENA_LWM2M_CODEC_MAX_VALUES];
 static struct sirena_lwm2m_value protocol_bootstrap_values[CONFIG_SIRENA_LWM2M_CODEC_MAX_VALUES];
+#endif
 
 static int protocol_value_from_resource(const struct sirena_lwm2m_resource *resource,
                                         const void *raw, size_t raw_length,
@@ -1273,6 +1275,7 @@ int sirena_lwm2m_notify_resource(uint16_t object_id, uint16_t instance_id,
 }
 
 
+#if IS_ENABLED(CONFIG_SIRENA_LWM2M_BOOTSTRAP)
 static void protocol_bootstrap_value(const struct sirena_lwm2m_codec_value *codec,
                                      struct sirena_lwm2m_value *value)
 {
@@ -1426,3 +1429,4 @@ int sirena_lwm2m_protocol_bootstrap_write(uint16_t object_id, uint16_t instance_
 
     return 0;
 }
+#endif

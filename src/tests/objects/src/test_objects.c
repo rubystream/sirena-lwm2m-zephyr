@@ -658,12 +658,57 @@ ZTEST(sirena_lwm2m_objects, test_bootstrap_delete_protects_device)
     rc = sirena_lwm2m_find_instance(DEVICE_OBJECT_ID, 0U, &instance);
     zassert_equal(rc, 0, "device instance removed");
 
-    rc = sirena_lwm2m_create_object_instance(SECURITY_OBJECT_ID, 9U);
-    zassert_equal(rc, 0, "security instance create failed");
-    rc = sirena_lwm2m_bootstrap_delete(SECURITY_OBJECT_ID, 9U);
+    rc = sirena_lwm2m_bootstrap_delete(SECURITY_OBJECT_ID, 1U);
     zassert_equal(rc, 0, "security bootstrap delete failed");
-    rc = sirena_lwm2m_find_instance(SECURITY_OBJECT_ID, 9U, &instance);
+    rc = sirena_lwm2m_find_instance(SECURITY_OBJECT_ID, 1U, &instance);
     zassert_equal(rc, -ENOENT, "security instance not removed");
+}
+
+ZTEST(sirena_lwm2m_objects, test_provisioning_keeps_every_account)
+{
+    struct sirena_lwm2m_provisioning bootstrap_account = {
+        .server_uri = "coap://127.0.0.1:5683",
+        .security_mode = SIRENA_LWM2M_SECURITY_MODE_NOSEC,
+        .short_server_id = 1U,
+        .lifetime = 300U,
+        .binding = "U",
+    };
+    struct sirena_lwm2m_provisioning management_account = {
+        .server_uri = "coap://127.0.0.1:5684",
+        .security_mode = SIRENA_LWM2M_SECURITY_MODE_NOSEC,
+        .short_server_id = 2U,
+        .lifetime = 600U,
+        .binding = "U",
+    };
+    char text[64];
+    size_t length;
+    bool bootstrap = false;
+    int64_t lifetime = 0;
+    int rc;
+
+    rc = sirena_lwm2m_provision_instance(&bootstrap_account, 0U, true);
+    zassert_equal(rc, 0, "the bootstrap account provisioning failed: %d", rc);
+
+    rc = sirena_lwm2m_provision_instance(&management_account, 1U, false);
+    zassert_equal(rc, 0, "the management account provisioning failed: %d", rc);
+
+    rc = sirena_lwm2m_get_boolean(SECURITY_OBJECT_ID, 0U, 1U, &bootstrap);
+    zassert_equal(rc, 0, "the bootstrap flag read failed");
+    zassert_true(bootstrap, "the bootstrap account lost its flag");
+
+    length = sizeof(text);
+    rc = sirena_lwm2m_get_string(SECURITY_OBJECT_ID, 0U, 0U, text, &length);
+    zassert_equal(rc, 0, "the bootstrap account read failed");
+    zassert_str_equal(text, bootstrap_account.server_uri, "the bootstrap account uri changed");
+
+    length = sizeof(text);
+    rc = sirena_lwm2m_get_string(SECURITY_OBJECT_ID, 1U, 0U, text, &length);
+    zassert_equal(rc, 0, "the management account read failed");
+    zassert_str_equal(text, management_account.server_uri, "the management account uri changed");
+
+    rc = sirena_lwm2m_get_integer(SERVER_OBJECT_ID, 1U, 1U, &lifetime);
+    zassert_equal(rc, 0, "the management lifetime read failed");
+    zassert_equal(lifetime, 600, "the management lifetime changed");
 }
 
 ZTEST_SUITE(sirena_lwm2m_objects, NULL, NULL, reset_module, NULL, NULL);
