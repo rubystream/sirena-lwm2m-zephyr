@@ -50,22 +50,21 @@ int sirena_lwm2m_exchange_status(int16_t code)
     }
 }
 
-int sirena_lwm2m_exchange_request(enum sirena_lwm2m_uri_scheme scheme, const char *path,
-                                  enum coap_method method, bool content_format_present,
-                                  uint16_t content_format, const void *payload,
-                                  size_t payload_length, char *location, size_t location_capacity)
+int sirena_lwm2m_exchange_request_to(const struct net_sockaddr_storage *storage,
+                                     const char *path, enum coap_method method,
+                                     bool content_format_present, uint16_t content_format,
+                                     const void *payload, size_t payload_length,
+                                     char *location, size_t location_capacity)
 {
-    struct net_sockaddr_storage storage;
     struct sirena_lwm2m_coap_response response;
     char response_location[CONFIG_SIRENA_LWM2M_LOCATION_PATH_MAX + 1U];
     int rc;
 
-    rc = sirena_lwm2m_exchange_server_address(&storage, scheme);
-    if (rc != 0) {
-        return rc;
+    if (storage == NULL) {
+        return -EINVAL;
     }
 
-    rc = sirena_lwm2m_coap_endpoint_request(net_sad(&storage), sizeof(struct net_sockaddr_in),
+    rc = sirena_lwm2m_coap_endpoint_request(net_sad(storage), sizeof(struct net_sockaddr_in),
                                              path, method, content_format_present, content_format,
                                              payload, payload_length, &response, response_location,
                                              sizeof(response_location));
@@ -89,6 +88,24 @@ int sirena_lwm2m_exchange_request(enum sirena_lwm2m_uri_scheme scheme, const cha
     }
 
     return 0;
+}
+
+int sirena_lwm2m_exchange_request(enum sirena_lwm2m_uri_scheme scheme, const char *path,
+                                  enum coap_method method, bool content_format_present,
+                                  uint16_t content_format, const void *payload,
+                                  size_t payload_length, char *location, size_t location_capacity)
+{
+    struct net_sockaddr_storage storage;
+    int rc;
+
+    rc = sirena_lwm2m_exchange_server_address(&storage, scheme);
+    if (rc != 0) {
+        return rc;
+    }
+
+    return sirena_lwm2m_exchange_request_to(&storage, path, method, content_format_present,
+                                            content_format, payload, payload_length, location,
+                                            location_capacity);
 }
 
 static int server_lifetime(int64_t *lifetime)

@@ -5,7 +5,7 @@
 #include <sirena/lwm2m/protocol.h>
 #include <sirena/lwm2m/transport.h>
 #if IS_ENABLED(CONFIG_SIRENA_LWM2M_BOOTSTRAP)
-#include <sirena/lwm2m/bootstrap.h>
+#include "sirena_lwm2m_bootstrap.h"
 #endif
 #include <zephyr/kernel.h>
 #include <zephyr/sys/util.h>
@@ -355,8 +355,23 @@ static int transport_dispatch(enum sirena_lwm2m_engine_operation operation, void
     case SIRENA_LWM2M_ENGINE_OPERATION_BOOTSTRAP: {
 #if IS_ENABLED(CONFIG_SIRENA_LWM2M_BOOTSTRAP)
         struct sirena_lwm2m_bootstrap_result *result = payload;
+        int rc;
 
-        return sirena_lwm2m_bootstrap_session(result);
+        if (result == NULL) {
+            return -EINVAL;
+        }
+
+        rc = sirena_lwm2m_bootstrap_session(result);
+        if (rc != 0) {
+            return rc;
+        }
+
+        rc = transport_ops != NULL ? transport_ops->register_client() : -ENOTSUP;
+        if (rc == 0) {
+            transport_registered = true;
+            transport_last_registration_ms = k_uptime_get();
+        }
+        return rc;
 #else
         return -ENOTSUP;
 #endif

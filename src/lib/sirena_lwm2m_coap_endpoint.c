@@ -1,6 +1,6 @@
 #include "sirena_lwm2m_coap_endpoint.h"
 #if IS_ENABLED(CONFIG_SIRENA_LWM2M_BOOTSTRAP)
-#include <sirena/lwm2m/bootstrap.h>
+#include "sirena_lwm2m_bootstrap.h"
 #endif
 #include <sirena/lwm2m/protocol.h>
 #include <sirena/lwm2m/codec.h>
@@ -461,6 +461,40 @@ static void endpoint_handle_request(struct coap_packet *packet, const struct net
         rc = endpoint_parse_accept(packet, accepted, ARRAY_SIZE(accepted), &accepted_count);
     }
 
+    for (size_t pad = path_count; pad < SIRENA_LWM2M_COAP_PATH_SEGMENTS; ++pad) {
+        path[pad] = 0U;
+    }
+
+    observe = coap_get_option_int(packet, COAP_OPTION_OBSERVE);
+    content_format = coap_get_option_int(packet, COAP_OPTION_CONTENT_FORMAT);
+    payload = coap_packet_get_payload(packet, &payload_length);
+
+#if IS_ENABLED(CONFIG_SIRENA_LWM2M_BOOTSTRAP)
+    if (sirena_lwm2m_bootstrap_session_active() &&
+        coap_header_get_code(packet) == COAP_METHOD_PUT && path_count >= 2U &&
+        path_count <= SIRENA_LWM2M_COAP_PATH_SEGMENTS &&
+        (path[0] == SIRENA_LWM2M_SECURITY_OBJECT_ID ||
+         path[0] == SIRENA_LWM2M_SERVER_OBJECT_ID)) {
+        size_t skipped = 0U;
+        bool has_resource = path_count >= 3U;
+        uint16_t format = content_format >= 0 ? (uint16_t)content_format : 0U;
+        int rc = sirena_lwm2m_bootstrap_apply_write(path[0], path[1], path[2], has_resource,
+                                                     format, payload, payload_length, &skipped);
+
+        if (rc == 0) {
+            (void)endpoint_send_message(response_type, response_message_id, token_length, token,
+                                        COAP_RESPONSE_CODE_CHANGED, false, 0U, -1, NULL, 0U, peer,
+                                        peer_length);
+            return;
+        }
+
+        (void)endpoint_send_message(response_type, response_message_id, token_length, token,
+                                    COAP_RESPONSE_CODE_BAD_REQUEST, false, 0U, -1, NULL, 0U, peer,
+                                    peer_length);
+        return;
+    }
+#endif
+
     if (path_count != SIRENA_LWM2M_COAP_PATH_SEGMENTS) {
         bool allowed = false;
 
@@ -504,13 +538,6 @@ static void endpoint_handle_request(struct coap_packet *packet, const struct net
         }
     }
 
-    for (size_t pad = path_count; pad < SIRENA_LWM2M_COAP_PATH_SEGMENTS; ++pad) {
-        path[pad] = 0U;
-    }
-
-    observe = coap_get_option_int(packet, COAP_OPTION_OBSERVE);
-    content_format = coap_get_option_int(packet, COAP_OPTION_CONTENT_FORMAT);
-    payload = coap_packet_get_payload(packet, &payload_length);
 #if IS_ENABLED(CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL)
     block1_raw = coap_get_option_int(packet, COAP_OPTION_BLOCK1);
     if (block1_raw >= 0) {
@@ -796,27 +823,6 @@ static void endpoint_handle_request(struct coap_packet *packet, const struct net
                                          COAP_RESPONSE_CODE_CHANGED, block1_raw, peer, peer_length);
             return;
         }
-    }
-#endif
-
-#if IS_ENABLED(CONFIG_SIRENA_LWM2M_BOOTSTRAP)
-    if (sirena_lwm2m_bootstrap_session_active() &&
-        (protocol_request.operation == SIRENA_LWM2M_OPERATION_WRITE) &&
-        (path[0] == SIRENA_LWM2M_SECURITY_OBJECT_ID ||
-         path[0] == SIRENA_LWM2M_SERVER_OBJECT_ID)) {
-        size_t skipped = 0U;
-        int rc = sirena_lwm2m_bootstrap_apply_write(path[0], path[1], payload, payload_length,
-                                                     protocol_request.content_format, &skipped);
-        if (rc == 0) {
-            (void)endpoint_send_message(response_type, response_message_id, token_length, token,
-                                        COAP_RESPONSE_CODE_CHANGED, false, 0U, -1, NULL, 0U, peer,
-                                        peer_length);
-            return;
-        }
-        (void)endpoint_send_message(response_type, response_message_id, token_length, token,
-                                    COAP_RESPONSE_CODE_BAD_REQUEST, false, 0U, -1, NULL, 0U, peer,
-                                    peer_length);
-        return;
     }
 #endif
 

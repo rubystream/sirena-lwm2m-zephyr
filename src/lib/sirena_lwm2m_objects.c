@@ -80,6 +80,9 @@ struct sirena_lwm2m_device_instance {
 #endif
 };
 
+static uint16_t active_security_instance = 0U;
+static uint16_t active_server_instance = 0U;
+
 static struct sirena_lwm2m_security_instance security_instances[CONFIG_SIRENA_LWM2M_SECURITY_INSTANCES];
 static struct sirena_lwm2m_server_instance server_instances[CONFIG_SIRENA_LWM2M_SERVER_INSTANCES];
 static struct sirena_lwm2m_device_instance device_instance;
@@ -518,6 +521,9 @@ int sirena_lwm2m_objects_init(void)
 {
     size_t i;
     int rc;
+
+    active_security_instance = 0U;
+    active_server_instance = 0U;
 
     for (i = 0U; i < ARRAY_SIZE(object_definitions); ++i) {
         const struct sirena_lwm2m_object_definition *definition = &object_definitions[i];
@@ -1189,6 +1195,14 @@ int sirena_lwm2m_bootstrap_write(const struct sirena_lwm2m_bootstrap_record *rec
             if (definition == NULL) {
                 return -ENOENT;
             }
+            if (record->object_id == SIRENA_LWM2M_SECURITY_OBJECT_ID &&
+                record->instance_id >= CONFIG_SIRENA_LWM2M_SECURITY_INSTANCES) {
+                return -ENOMEM;
+            }
+            if (record->object_id == SIRENA_LWM2M_SERVER_OBJECT_ID &&
+                record->instance_id >= CONFIG_SIRENA_LWM2M_SERVER_INSTANCES) {
+                return -ENOMEM;
+            }
             rc = create_object_instance(record->object_id, record->instance_id);
             if (rc != 0) {
                 return rc;
@@ -1227,9 +1241,6 @@ int sirena_lwm2m_bootstrap_delete(uint16_t object_id, uint16_t instance_id)
 
     return sirena_lwm2m_delete_object_instance(object_id, instance_id);
 }
-
-static uint16_t active_security_instance = 0U;
-static uint16_t active_server_instance = 0U;
 
 uint16_t sirena_lwm2m_objects_active_security_instance(void)
 {

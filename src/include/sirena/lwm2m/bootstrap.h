@@ -18,11 +18,6 @@ struct sirena_lwm2m_bootstrap_result {
 
 int sirena_lwm2m_bootstrap(struct sirena_lwm2m_bootstrap_result *result);
 
-bool sirena_lwm2m_bootstrap_session_active(void);
-int sirena_lwm2m_bootstrap_apply_write(uint16_t object_id, uint16_t instance_id,
-                                      const void *payload, size_t payload_length,
-                                      uint16_t content_format, size_t *skipped);
-
 #endif
 
 #endif
