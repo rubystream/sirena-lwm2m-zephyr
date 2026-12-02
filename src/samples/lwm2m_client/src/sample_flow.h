@@ -37,6 +37,10 @@ struct sirena_lwm2m_sample_config {
 
 struct sirena_lwm2m_sample_state {
 	bool registered;
+	bool bootstrapped;
+	uint16_t bootstrap_security_instance;
+	uint16_t bootstrap_server_instance;
+	size_t bootstrap_skipped;
 	bool command_handled;
 	uint16_t command_object_id;
 	uint16_t command_instance_id;

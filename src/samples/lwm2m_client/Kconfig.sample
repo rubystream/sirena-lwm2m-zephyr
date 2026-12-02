@@ -1,5 +1,14 @@
 menu "Sirena LwM2M sample"
 
+config SIRENA_LWM2M_SAMPLE_BOOTSTRAP
+	bool "Ask the module to run a bootstrap before the registration"
+	default n
+	depends on SIRENA_LWM2M_BOOTSTRAP
+	help
+	  The sample carries a bootstrap account instead of a management
+	  account, asks the module to run a bootstrap and registers with
+	  the account the bootstrap produced.
+
 config SIRENA_LWM2M_SAMPLE_SERVER_URI
 	string "LwM2M server URI the sample registers with"
 	default "coap://127.0.0.1:5683"

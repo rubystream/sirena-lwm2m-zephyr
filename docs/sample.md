@@ -130,6 +130,50 @@ and stops anyway. To see the whole flow, run an LwM2M server on the address of
 the configuration, for example a Leshan server on `127.0.0.1:5683`, and run the
 sample again.
 
+## The bootstrap flow
+
+The sample can show the whole bootstrap path instead of a plain registration.
+The build option `CONFIG_SIRENA_LWM2M_SAMPLE_BOOTSTRAP` turns it on, and it
+needs `CONFIG_SIRENA_LWM2M_BOOTSTRAP` of the module.
+
+With the option on, the sample carries a **bootstrap account** instead of a
+management account: it provisions the account with
+`sirena_lwm2m_provision_instance()` and the bootstrap flag set, so the module
+knows which account reaches the bootstrap server. The sample then calls
+`sirena_lwm2m_bootstrap()` of `sirena/lwm2m/bootstrap.h`, which:
+
+1. sends the bootstrap request to the bootstrap server named by the bootstrap
+   account, with the endpoint name and the preferred content format in the
+   query;
+2. answers the steps of the server: the delete of the accounts, the write of
+   the management account, the discover and the finish;
+3. selects the management account, the security instance whose bootstrap flag
+   is false and that has a matching server instance;
+4. registers with that account.
+
+The sample prints the outcome of the bootstrap: the security instance and the
+server instance of the account it received and the number of resources the
+write skipped. Those two instance numbers are what an application persists and
+restores later with `sirena_lwm2m_provision_instance()`. A bootstrap that does
+not succeed is reported with its reason, and the sample stops with a non-zero
+exit code; the module never falls back to a local account on its own, that
+choice stays with the application.
+
+```sh
+npm run build:sample-bootstrap
+npm run run:sample-bootstrap
+npm run test:sample-bootstrap
+```
+
+`npm run build:sample-bootstrap` and `npm run run:sample-bootstrap` build and
+run the sample itself with the bootstrap flow; the sample needs a bootstrap
+server on the address of its configuration.
+
+runs the same flow against the local in-process server of the sample suite and
+asserts that the bootstrap happened, that the registration that followed used
+the account the bootstrap produced and that the sample ended with the exit
+code zero.
+
 ## Configuration
 
 The sample reads its configuration from Kconfig, so a build can be pointed at
