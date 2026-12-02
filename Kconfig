@@ -456,9 +456,51 @@ config SIRENA_LWM2M_COAP_BLOCK_SIZE
 
 endif
 
+config SIRENA_LWM2M_BOOTSTRAP
+	bool "Enable the LwM2M bootstrap interface"
+	default n
+	help
+	  Compiles in the client-initiated bootstrap sequence. When
+	  disabled, no bootstrap code is built.
+
+config SIRENA_LWM2M_BOOTSTRAP_STEP_TIMEOUT_MS
+	int "Bootstrap step timeout in milliseconds"
+	default 30000
+	range 100 600000
+	help
+	  How long the client waits for a bootstrap step of the
+	  bootstrap server before it gives the session up.
+
+config SIRENA_LWM2M_BOOTSTRAP_POLL_INTERVAL_MS
+	int "Bootstrap poll interval in milliseconds"
+	default 50
+	range 1 1000
+	help
+	  How long the client waits for the transport while a
+	  bootstrap session waits for the bootstrap server.
+
+config SIRENA_LWM2M_SECURITY_INSTANCES
+	int "Maximum number of Security object (0) instances"
+	default 2
+	range 1 32
+	help
+	  How many Security object instances the account store holds.
+	  Two by default: one bootstrap account and one management
+	  account.
+
+config SIRENA_LWM2M_SERVER_INSTANCES
+	int "Maximum number of Server object (1) instances"
+	default 2
+	range 1 32
+	help
+	  How many Server object instances the account store holds.
+	  Two by default: one bootstrap account and one management
+	  account.
+
 rsource "src/samples/lwm2m_client/Kconfig.sample"
 
 rsource "src/tests/conformance/Kconfig.conformance"
+rsource "src/tests/protocol/Kconfig.protocol"
 
 endif
 

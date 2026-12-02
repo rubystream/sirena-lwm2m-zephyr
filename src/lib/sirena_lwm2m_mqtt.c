@@ -85,7 +85,7 @@ static int mqtt_transport_scheme(enum sirena_lwm2m_uri_scheme *scheme)
     size_t length = sizeof(uri);
     int rc;
 
-    rc = sirena_lwm2m_get_string(SIRENA_LWM2M_SECURITY_OBJECT_ID, 0U,
+    rc = sirena_lwm2m_get_string(SIRENA_LWM2M_SECURITY_OBJECT_ID, sirena_lwm2m_objects_active_security_instance(),
                                  SIRENA_LWM2M_SECURITY_URI_RESOURCE, uri, &length);
     if (rc != 0) {
         return rc;
@@ -108,7 +108,7 @@ static int mqtt_security_mode_check(enum sirena_lwm2m_uri_scheme scheme)
     int64_t mode;
     int rc;
 
-    rc = sirena_lwm2m_get_integer(SIRENA_LWM2M_SECURITY_OBJECT_ID, 0U,
+    rc = sirena_lwm2m_get_integer(SIRENA_LWM2M_SECURITY_OBJECT_ID, sirena_lwm2m_objects_active_security_instance(),
                                   SIRENA_LWM2M_SECURITY_MODE_RESOURCE, &mode);
     if (rc != 0) {
         return rc;
@@ -155,7 +155,7 @@ static int mqtt_transport_setup(enum sirena_lwm2m_uri_scheme scheme)
     {
         int64_t mode;
 
-        rc = sirena_lwm2m_get_integer(SIRENA_LWM2M_SECURITY_OBJECT_ID, 0U,
+        rc = sirena_lwm2m_get_integer(SIRENA_LWM2M_SECURITY_OBJECT_ID, sirena_lwm2m_objects_active_security_instance(),
                                       SIRENA_LWM2M_SECURITY_MODE_RESOURCE,
                                       &mode);
         if (rc != 0) {
@@ -1139,7 +1139,7 @@ static int mqtt_register(void)
         return -EINVAL;
     }
 
-    rc = sirena_lwm2m_get_integer(SIRENA_LWM2M_SERVER_OBJECT_ID, 0U,
+    rc = sirena_lwm2m_get_integer(SIRENA_LWM2M_SERVER_OBJECT_ID, sirena_lwm2m_objects_active_server_instance(),
                                   SIRENA_LWM2M_SERVER_LIFETIME_RESOURCE, &lifetime);
     if (rc != 0) {
         return rc;
@@ -1192,7 +1192,7 @@ static int mqtt_update(void)
     uint32_t result = 0U;
     int rc;
 
-    rc = sirena_lwm2m_get_integer(SIRENA_LWM2M_SERVER_OBJECT_ID, 0U,
+    rc = sirena_lwm2m_get_integer(SIRENA_LWM2M_SERVER_OBJECT_ID, sirena_lwm2m_objects_active_server_instance(),
                                   SIRENA_LWM2M_SERVER_LIFETIME_RESOURCE, &lifetime);
     if (rc != 0) {
         return rc;

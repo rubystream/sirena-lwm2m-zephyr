@@ -1,0 +1,7 @@
+config SIRENA_LWM2M_TEST_BOOTSTRAP_TIMEOUT
+	bool "Exercise the bootstrap step timeout"
+	default n
+	help
+	  Runs the test that waits for a bootstrap step the server
+	  never sends. The build needs a short bootstrap step
+	  timeout for the test to finish.

@@ -1,5 +1,6 @@
 #include "sirena_lwm2m_link_format.h"
 #include <sirena/lwm2m/object_registry.h>
+#include <sirena/lwm2m/objects.h>
 #include <zephyr/sys/util.h>
 #include <errno.h>
 #include <stdio.h>
@@ -23,6 +24,11 @@ static int link_format_append(uint16_t object_id, uint16_t instance_id, void *us
     int written;
 
     if (object_id == SIRENA_LWM2M_SECURITY_OBJECT_ID) {
+        return 0;
+    }
+
+    if (object_id == SIRENA_LWM2M_SERVER_OBJECT_ID &&
+        instance_id != sirena_lwm2m_objects_active_server_instance()) {
         return 0;
     }
 

@@ -4,6 +4,9 @@
 #include <sirena/lwm2m/objects.h>
 #include <sirena/lwm2m/protocol.h>
 #include <sirena/lwm2m/transport.h>
+#if IS_ENABLED(CONFIG_SIRENA_LWM2M_BOOTSTRAP)
+#include "sirena_lwm2m_bootstrap.h"
+#endif
 #include <zephyr/kernel.h>
 #include <zephyr/sys/util.h>
 #include <errno.h>
@@ -202,13 +205,13 @@ static int transport_start_selected(void)
     int64_t mode;
     int rc;
 
-    rc = sirena_lwm2m_get_string(SIRENA_LWM2M_SECURITY_OBJECT_ID, 0U,
+    rc = sirena_lwm2m_get_string(SIRENA_LWM2M_SECURITY_OBJECT_ID, sirena_lwm2m_objects_active_security_instance(),
                                  SIRENA_LWM2M_SERVER_URI_RESOURCE, uri, &length);
     if (rc != 0) {
         return rc;
     }
 
-    rc = sirena_lwm2m_get_integer(SIRENA_LWM2M_SECURITY_OBJECT_ID, 0U,
+    rc = sirena_lwm2m_get_integer(SIRENA_LWM2M_SECURITY_OBJECT_ID, sirena_lwm2m_objects_active_security_instance(),
                                   SIRENA_LWM2M_SECURITY_MODE_RESOURCE, &mode);
     if (rc != 0) {
         return rc;
@@ -255,7 +258,7 @@ static int transport_poll(int timeout_ms)
         int64_t lifetime = 0;
         int rc_lifetime;
 
-        rc_lifetime = sirena_lwm2m_get_integer(SIRENA_LWM2M_SERVER_OBJECT_ID, 0U,
+        rc_lifetime = sirena_lwm2m_get_integer(SIRENA_LWM2M_SERVER_OBJECT_ID, sirena_lwm2m_objects_active_server_instance(),
                                                SIRENA_LWM2M_SERVER_LIFETIME_RESOURCE,
                                                &lifetime);
         if (rc_lifetime == 0 && lifetime > 0) {
@@ -348,6 +351,37 @@ static int transport_dispatch(enum sirena_lwm2m_engine_operation operation, void
 
         return sirena_lwm2m_set_value(request->object_id, request->instance_id,
                                       request->resource_id, request->value);
+    }
+    case SIRENA_LWM2M_ENGINE_OPERATION_BOOTSTRAP: {
+#if IS_ENABLED(CONFIG_SIRENA_LWM2M_BOOTSTRAP)
+        struct sirena_lwm2m_bootstrap_result *result = payload;
+        int rc;
+
+        if (result == NULL) {
+            return -EINVAL;
+        }
+
+        if (transport_binding != SIRENA_LWM2M_TRANSPORT_BINDING_COAP) {
+            rc = transport_start_binding(SIRENA_LWM2M_TRANSPORT_BINDING_COAP);
+            if (rc != 0) {
+                return rc;
+            }
+        }
+
+        rc = sirena_lwm2m_bootstrap_session(result);
+        if (rc != 0) {
+            return rc;
+        }
+
+        rc = transport_ops != NULL ? transport_ops->register_client() : -ENOTSUP;
+        if (rc == 0) {
+            transport_registered = true;
+            transport_last_registration_ms = k_uptime_get();
+        }
+        return rc;
+#else
+        return -ENOTSUP;
+#endif
     }
     default:
         return -EINVAL;
@@ -450,3 +484,17 @@ int sirena_lwm2m_transport_start(void)
 {
     return transport_submit(SIRENA_LWM2M_ENGINE_OPERATION_START);
 }
+
+#if IS_ENABLED(CONFIG_SIRENA_LWM2M_BOOTSTRAP)
+int sirena_lwm2m_transport_bootstrap(struct sirena_lwm2m_bootstrap_result *result)
+{
+    int rc;
+
+    rc = sirena_lwm2m_transport_engine_ensure();
+    if (rc != 0) {
+        return rc;
+    }
+
+    return sirena_lwm2m_engine_submit(SIRENA_LWM2M_ENGINE_OPERATION_BOOTSTRAP, result);
+}
+#endif

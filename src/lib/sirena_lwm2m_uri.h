@@ -14,5 +14,8 @@ enum sirena_lwm2m_uri_scheme {
 int sirena_lwm2m_uri_scheme(const char *uri, enum sirena_lwm2m_uri_scheme *scheme);
 int sirena_lwm2m_uri_server_address(struct net_sockaddr_storage *storage,
                                     enum sirena_lwm2m_uri_scheme scheme);
+int sirena_lwm2m_uri_server_address_for(uint16_t security_instance,
+                                        struct net_sockaddr_storage *storage,
+                                        enum sirena_lwm2m_uri_scheme scheme);
 
 #endif

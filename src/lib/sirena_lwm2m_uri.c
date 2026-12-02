@@ -55,8 +55,9 @@ int sirena_lwm2m_uri_scheme(const char *uri, enum sirena_lwm2m_uri_scheme *schem
     return -EINVAL;
 }
 
-int sirena_lwm2m_uri_server_address(struct net_sockaddr_storage *storage,
-                                    enum sirena_lwm2m_uri_scheme scheme)
+int sirena_lwm2m_uri_server_address_for(uint16_t security_instance,
+                                        struct net_sockaddr_storage *storage,
+                                        enum sirena_lwm2m_uri_scheme scheme)
 {
     struct net_sockaddr_in *address = (struct net_sockaddr_in *)storage;
     const char *prefix;
@@ -66,7 +67,7 @@ int sirena_lwm2m_uri_server_address(struct net_sockaddr_storage *storage,
     size_t length = sizeof(server_uri);
     int rc;
 
-    rc = sirena_lwm2m_get_string(SIRENA_LWM2M_SECURITY_OBJECT_ID, 0U,
+    rc = sirena_lwm2m_get_string(SIRENA_LWM2M_SECURITY_OBJECT_ID, security_instance,
                                  SIRENA_LWM2M_SECURITY_URI_RESOURCE, server_uri, &length);
     if (rc != 0) {
         return rc;
@@ -121,4 +122,11 @@ int sirena_lwm2m_uri_server_address(struct net_sockaddr_storage *storage,
     }
 
     return 0;
+}
+
+int sirena_lwm2m_uri_server_address(struct net_sockaddr_storage *storage,
+                                    enum sirena_lwm2m_uri_scheme scheme)
+{
+    return sirena_lwm2m_uri_server_address_for(sirena_lwm2m_objects_active_security_instance(),
+                                              storage, scheme);
 }
