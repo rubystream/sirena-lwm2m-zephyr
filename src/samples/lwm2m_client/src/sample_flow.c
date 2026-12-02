@@ -437,6 +437,7 @@ int sirena_lwm2m_sample_run(const struct sirena_lwm2m_sample_config *config)
 
 		sample_state_bootstrap(result.security_instance, result.server_instance,
 		                       result.skipped);
+		sample_state_registered();
 
 		rc = sirena_lwm2m_get_string(SIRENA_LWM2M_SECURITY_OBJECT_ID,
 		                              result.security_instance,
@@ -460,6 +461,7 @@ int sirena_lwm2m_sample_run(const struct sirena_lwm2m_sample_config *config)
 		return rc;
 	}
 
+#if !IS_ENABLED(CONFIG_SIRENA_LWM2M_SAMPLE_BOOTSTRAP)
 	rc = sirena_lwm2m_transport_register();
 	if (rc != 0) {
 		printk("sirena lwm2m sample: the registration failed: %d\n", rc);
@@ -468,6 +470,9 @@ int sirena_lwm2m_sample_run(const struct sirena_lwm2m_sample_config *config)
 		sample_state_registered();
 		printk("sirena lwm2m sample: registered\n");
 	}
+#else
+	printk("sirena lwm2m sample: registered with the account the bootstrap produced\n");
+#endif
 
 	sample_run_telemetry(config);
 
