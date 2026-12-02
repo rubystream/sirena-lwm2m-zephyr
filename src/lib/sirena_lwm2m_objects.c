@@ -4,7 +4,6 @@
 #include "sirena_lwm2m_object_registry.h"
 #include <sirena/lwm2m/object_registry.h>
 #include <zephyr/sys/util.h>
-#include <stdio.h>
 #include <string.h>
 #include <errno.h>
 
@@ -583,7 +582,6 @@ int sirena_lwm2m_objects_init(void)
 
     active_security_instance = 0U;
     active_server_instance = 0U;
-    objects_initialized = true;
 
     for (i = 0U; i < ARRAY_SIZE(object_definitions); ++i) {
         const struct sirena_lwm2m_object_definition *definition = &object_definitions[i];
@@ -627,6 +625,8 @@ int sirena_lwm2m_objects_init(void)
         return rc;
     }
 #endif
+
+    objects_initialized = true;
 
     return 0;
 }
@@ -1344,7 +1344,6 @@ static int bootstrap_delete_visitor(uint16_t object_id, uint16_t instance_id, vo
         return 0;
     }
 
-    printk("DBG delete visitor %u/%u\n", object_id, instance_id);
     rc = sirena_lwm2m_bootstrap_delete(object_id, instance_id);
     if (rc != 0 && rc != -ENOENT) {
         return rc;

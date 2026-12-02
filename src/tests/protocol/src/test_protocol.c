@@ -2086,9 +2086,6 @@ ZTEST(sirena_lwm2m_protocol, test_write_composite_refuses_an_accept_list_without
     zassert_equal(lifetime, PEER_LIFETIME, "a refused request must not write");
 }
 
-
-
-
 #if IS_ENABLED(CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL)
 static int peer_request_block(const char *path, const uint8_t *payload, size_t payload_length,
                                uint32_t block_num, bool more, size_t total_size, bool first,
@@ -2934,8 +2931,6 @@ ZTEST(sirena_lwm2m_protocol, test_server_initiated_bootstrap_is_refused)
 }
 #endif
 
-
-
 #if IS_ENABLED(CONFIG_SIRENA_LWM2M_BOOTSTRAP)
 static struct sirena_lwm2m_bootstrap_result bootstrap_result;
 static struct sirena_lwm2m_bootstrap_result second_result;
@@ -3026,7 +3021,6 @@ ZTEST(sirena_lwm2m_protocol, test_bootstrap_receives_an_account_and_registers_wi
 			 peer_register_payload);
 }
 
-#if IS_ENABLED(CONFIG_SIRENA_LWM2M_BOOTSTRAP)
 ZTEST(sirena_lwm2m_protocol, test_bootstrap_answers_every_step_of_the_sequence)
 {
 	struct sirena_lwm2m_provisioning provisioning = {
@@ -3108,7 +3102,6 @@ ZTEST(sirena_lwm2m_protocol, test_bootstrap_answers_every_step_of_the_sequence)
 	zassert_equal(bootstrap_result.security_instance, 1U, "unexpected security instance");
 	zassert_equal(bootstrap_result.server_instance, 1U, "unexpected server instance");
 }
-#endif
 
 #if IS_ENABLED(CONFIG_SIRENA_LWM2M_TEST_BOOTSTRAP_TIMEOUT)
 ZTEST(sirena_lwm2m_protocol, test_bootstrap_step_timeout_is_bounded)
