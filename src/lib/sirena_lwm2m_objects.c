@@ -4,6 +4,7 @@
 #include "sirena_lwm2m_object_registry.h"
 #include <sirena/lwm2m/object_registry.h>
 #include <zephyr/sys/util.h>
+#include <stdio.h>
 #include <string.h>
 #include <errno.h>
 
@@ -82,6 +83,7 @@ struct sirena_lwm2m_device_instance {
 #endif
 };
 
+static bool objects_initialized;
 static uint16_t active_security_instance = 0U;
 static uint16_t active_server_instance = 0U;
 
@@ -581,6 +583,7 @@ int sirena_lwm2m_objects_init(void)
 
     active_security_instance = 0U;
     active_server_instance = 0U;
+    objects_initialized = true;
 
     for (i = 0U; i < ARRAY_SIZE(object_definitions); ++i) {
         const struct sirena_lwm2m_object_definition *definition = &object_definitions[i];
@@ -1047,10 +1050,7 @@ int sirena_lwm2m_set_execute_handler(sirena_lwm2m_execute_handler_t handler,
 
 static int objects_ensure(void)
 {
-    struct sirena_lwm2m_instance *instance;
-
-    if (sirena_lwm2m_find_instance(SIRENA_LWM2M_SECURITY_OBJECT_ID, 0U, &instance) == 0 &&
-        sirena_lwm2m_find_instance(SIRENA_LWM2M_SERVER_OBJECT_ID, 0U, &instance) == 0) {
+    if (objects_initialized) {
         return 0;
     }
 
@@ -1328,6 +1328,55 @@ int sirena_lwm2m_bootstrap_delete(uint16_t object_id, uint16_t instance_id)
     }
 
     return sirena_lwm2m_delete_object_instance(object_id, instance_id);
+}
+
+struct bootstrap_delete_context {
+    uint16_t object_id;
+    size_t deleted;
+};
+
+static int bootstrap_delete_visitor(uint16_t object_id, uint16_t instance_id, void *user_data)
+{
+    struct bootstrap_delete_context *context = user_data;
+    int rc;
+
+    if (object_id != context->object_id) {
+        return 0;
+    }
+
+    printk("DBG delete visitor %u/%u\n", object_id, instance_id);
+    rc = sirena_lwm2m_bootstrap_delete(object_id, instance_id);
+    if (rc != 0 && rc != -ENOENT) {
+        return rc;
+    }
+
+    context->deleted++;
+
+    return 0;
+}
+
+int sirena_lwm2m_bootstrap_delete_object(uint16_t object_id)
+{
+    struct bootstrap_delete_context context = {
+        .object_id = object_id,
+        .deleted = 0U,
+    };
+    int rc;
+
+    if (object_id == SIRENA_LWM2M_DEVICE_OBJECT_ID) {
+        return -ENOTSUP;
+    }
+
+    rc = sirena_lwm2m_foreach_instance(bootstrap_delete_visitor, &context);
+    if (rc != 0) {
+        return rc;
+    }
+
+    if (context.deleted == 0U) {
+        return -ENOENT;
+    }
+
+    return 0;
 }
 #endif
 

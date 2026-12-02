@@ -9,7 +9,6 @@
 #include <zephyr/net/net_ip.h>
 #include <zephyr/sys/util.h>
 #include <errno.h>
-#include <stdio.h>
 #include <string.h>
 
 #define SIRENA_LWM2M_SECURITY_OBJECT_ID 0U
@@ -22,6 +21,7 @@ static K_MUTEX_DEFINE(bootstrap_lock);
 static bool bootstrap_claimed;
 static bool bootstrap_session_active;
 static bool bootstrap_step_applied;
+static bool bootstrap_finished;
 static int bootstrap_step_error;
 static size_t bootstrap_skipped;
 
@@ -55,6 +55,25 @@ bool sirena_lwm2m_bootstrap_session_active(void)
 bool sirena_lwm2m_bootstrap_step_applied(void)
 {
     return bootstrap_step_applied;
+}
+
+bool sirena_lwm2m_bootstrap_sequence_done(void)
+{
+    return bootstrap_finished || bootstrap_step_error != 0;
+}
+
+void sirena_lwm2m_bootstrap_finish(void)
+{
+    bootstrap_finished = true;
+}
+
+int sirena_lwm2m_bootstrap_apply_delete(uint16_t object_id, uint16_t instance_id, bool object_scope)
+{
+    if (object_scope) {
+        return sirena_lwm2m_bootstrap_delete_object(object_id);
+    }
+
+    return sirena_lwm2m_bootstrap_delete(object_id, instance_id);
 }
 
 static int find_bootstrap_account(uint16_t *security_instance)
@@ -197,6 +216,7 @@ int sirena_lwm2m_bootstrap_session(struct sirena_lwm2m_bootstrap_result *result)
 
     bootstrap_session_active = true;
     bootstrap_step_applied = false;
+    bootstrap_finished = false;
     bootstrap_step_error = 0;
     bootstrap_skipped = 0U;
 
@@ -206,6 +226,10 @@ int sirena_lwm2m_bootstrap_session(struct sirena_lwm2m_bootstrap_result *result)
 
     if (rc == 0 && bootstrap_step_error != 0) {
         rc = bootstrap_step_error;
+    }
+
+    if (rc == 0 && !bootstrap_finished) {
+        rc = -EPROTO;
     }
 
     if (rc != 0) {

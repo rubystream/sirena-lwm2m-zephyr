@@ -471,6 +471,23 @@ static void endpoint_handle_request(struct coap_packet *packet, const struct net
     }
 #endif
 
+#if IS_ENABLED(CONFIG_SIRENA_LWM2M_BOOTSTRAP)
+    if (sirena_lwm2m_bootstrap_session_active() &&
+        coap_header_get_code(packet) == COAP_METHOD_POST) {
+        uint16_t step_payload_length = 0U;
+        const uint8_t *step_payload = coap_packet_get_payload(packet, &step_payload_length);
+
+        if (step_payload == NULL || step_payload_length == 0U) {
+            sirena_lwm2m_bootstrap_finish();
+
+            (void)endpoint_send_message(response_type, response_message_id, token_length, token,
+                                        COAP_RESPONSE_CODE_CHANGED, false, 0U, -1, NULL, 0U, peer,
+                                        peer_length);
+            return;
+        }
+    }
+#endif
+
     rc = sirena_lwm2m_coap_endpoint_parse_path(packet, path, ARRAY_SIZE(path), &path_count);
     if (rc != 0 || path_count == 0U || path_count > SIRENA_LWM2M_COAP_PATH_SEGMENTS) {
         (void)endpoint_send_message(response_type, response_message_id, token_length, token,
@@ -494,28 +511,46 @@ static void endpoint_handle_request(struct coap_packet *packet, const struct net
     payload = coap_packet_get_payload(packet, &payload_length);
 
 #if IS_ENABLED(CONFIG_SIRENA_LWM2M_BOOTSTRAP)
-    if (sirena_lwm2m_bootstrap_session_active() &&
-        coap_header_get_code(packet) == COAP_METHOD_PUT && path_count >= 2U &&
-        path_count <= SIRENA_LWM2M_COAP_PATH_SEGMENTS &&
-        (path[0] == SIRENA_LWM2M_SECURITY_OBJECT_ID ||
-         path[0] == SIRENA_LWM2M_SERVER_OBJECT_ID)) {
-        size_t skipped = 0U;
-        bool has_resource = path_count >= 3U;
-        uint16_t format = content_format >= 0 ? (uint16_t)content_format : 0U;
-        int rc = sirena_lwm2m_bootstrap_apply_write(path[0], path[1], path[2], has_resource,
-                                                     format, payload, payload_length, &skipped);
+    if (sirena_lwm2m_bootstrap_session_active()) {
+        if (path_count >= 1U && path_count <= SIRENA_LWM2M_COAP_PATH_SEGMENTS &&
+            coap_header_get_code(packet) == COAP_METHOD_DELETE) {
+            int rc = sirena_lwm2m_bootstrap_apply_delete(path[0], path_count >= 3U ? path[1] : 0U,
+                                                         path_count < 3U);
 
-        if (rc == 0) {
+            if (rc == 0) {
+                (void)endpoint_send_message(response_type, response_message_id, token_length, token,
+                                            COAP_RESPONSE_CODE_DELETED, false, 0U, -1, NULL, 0U,
+                                            peer, peer_length);
+                return;
+            }
+
             (void)endpoint_send_message(response_type, response_message_id, token_length, token,
-                                        COAP_RESPONSE_CODE_CHANGED, false, 0U, -1, NULL, 0U, peer,
+                                        COAP_RESPONSE_CODE_NOT_FOUND, false, 0U, -1, NULL, 0U, peer,
                                         peer_length);
             return;
         }
 
-        (void)endpoint_send_message(response_type, response_message_id, token_length, token,
-                                    COAP_RESPONSE_CODE_BAD_REQUEST, false, 0U, -1, NULL, 0U, peer,
-                                    peer_length);
-        return;
+        if (coap_header_get_code(packet) == COAP_METHOD_PUT && path_count >= 2U &&
+            (path[0] == SIRENA_LWM2M_SECURITY_OBJECT_ID ||
+             path[0] == SIRENA_LWM2M_SERVER_OBJECT_ID)) {
+            size_t skipped = 0U;
+            bool has_resource = path_count >= 3U;
+            uint16_t format = content_format >= 0 ? (uint16_t)content_format : 0U;
+            int rc = sirena_lwm2m_bootstrap_apply_write(path[0], path[1], path[2], has_resource,
+                                                         format, payload, payload_length, &skipped);
+
+            if (rc == 0) {
+                (void)endpoint_send_message(response_type, response_message_id, token_length, token,
+                                            COAP_RESPONSE_CODE_CHANGED, false, 0U, -1, NULL, 0U, peer,
+                                            peer_length);
+                return;
+            }
+
+            (void)endpoint_send_message(response_type, response_message_id, token_length, token,
+                                        COAP_RESPONSE_CODE_BAD_REQUEST, false, 0U, -1, NULL, 0U, peer,
+                                        peer_length);
+            return;
+        }
     }
 #endif
 

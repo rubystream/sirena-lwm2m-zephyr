@@ -16,7 +16,6 @@
 #include <sirena/lwm2m/protocol.h>
 #include <sirena/lwm2m/transport.h>
 #include <errno.h>
-#include <stdio.h>
 #include <string.h>
 
 #if IS_ENABLED(CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL)
@@ -2936,6 +2935,7 @@ ZTEST(sirena_lwm2m_protocol, test_server_initiated_bootstrap_is_refused)
 #endif
 
 
+
 #if IS_ENABLED(CONFIG_SIRENA_LWM2M_BOOTSTRAP)
 static struct sirena_lwm2m_bootstrap_result bootstrap_result;
 static struct sirena_lwm2m_bootstrap_result second_result;
@@ -3006,6 +3006,12 @@ ZTEST(sirena_lwm2m_protocol, test_bootstrap_receives_an_account_and_registers_wi
 	zassert_equal(peer_capture.code, COAP_RESPONSE_CODE_CHANGED,
 		      "unexpected bootstrap write answer: %d", peer_capture.code);
 
+	rc = peer_request_at(net_sad(&peer_bootstrap_client_address), COAP_METHOD_POST, "/", 0U, NULL,
+			     0U, NULL, 0U, -1, NULL);
+	zassert_equal(rc, 0, "the bootstrap finish failed: %d", rc);
+	zassert_equal(peer_capture.code, COAP_RESPONSE_CODE_CHANGED,
+		      "unexpected bootstrap finish answer: %d", peer_capture.code);
+
 	rc = k_thread_join(&bootstrap_worker, K_SECONDS(20));
 	zassert_equal(rc, 0, "the bootstrap did not finish");
 
@@ -3019,6 +3025,90 @@ ZTEST(sirena_lwm2m_protocol, test_bootstrap_receives_an_account_and_registers_wi
 			 "the registration does not carry the management account: %s",
 			 peer_register_payload);
 }
+
+#if IS_ENABLED(CONFIG_SIRENA_LWM2M_BOOTSTRAP)
+ZTEST(sirena_lwm2m_protocol, test_bootstrap_answers_every_step_of_the_sequence)
+{
+	struct sirena_lwm2m_provisioning provisioning = {
+		.server_uri = server_uri,
+		.security_mode = SIRENA_LWM2M_SECURITY_MODE_NOSEC,
+		.short_server_id = 1U,
+		.lifetime = PEER_LIFETIME,
+		.binding = "U",
+	};
+	struct k_thread bootstrap_worker;
+	uint16_t accepted[1];
+	char payload[512];
+	int written;
+	int rc;
+
+	rc = sirena_lwm2m_provision_instance(&provisioning, 0U, true);
+	zassert_equal(rc, 0, "the bootstrap account provisioning failed: %d", rc);
+
+	rc = sirena_lwm2m_coap_set_endpoint_name(PEER_ENDPOINT_NAME);
+	zassert_equal(rc, 0, "endpoint name rejected: %d", rc);
+
+	written = snprintf(payload, sizeof(payload),
+			   "[{\"bn\":\"/0/1/\",\"n\":\"0\",\"v\":\"%s\"},"
+			   "{\"bn\":\"/0/1/\",\"n\":\"2\",\"v\":3},"
+			   "{\"bn\":\"/1/1/\",\"n\":\"0\",\"v\":1},"
+			   "{\"bn\":\"/1/1/\",\"n\":\"1\",\"v\":%u}]",
+			   server_uri, PEER_LIFETIME);
+	zassert_true(written > 0 && written < (int)sizeof(payload), "the payload build failed");
+
+	peer_bootstrap_received = false;
+	peer_bootstrap_query[0] = '\0';
+	k_sem_reset(&peer_bootstrap_semaphore);
+
+	bootstrap_rc = -EINPROGRESS;
+	k_thread_create(&bootstrap_worker, bootstrap_stack, 2048, bootstrap_thread, NULL, NULL, NULL,
+			K_PRIO_PREEMPT(4), 0, K_NO_WAIT);
+
+	rc = k_sem_take(&peer_bootstrap_semaphore, K_SECONDS(10));
+	zassert_equal(rc, 0, "the peer received no bootstrap request");
+
+	rc = peer_request_at(net_sad(&peer_bootstrap_client_address), COAP_METHOD_DELETE, "/0", 0U,
+			     NULL, 0U, NULL, 0U, -1, NULL);
+	zassert_equal(rc, 0, "the bootstrap delete failed: %d", rc);
+	zassert_equal(peer_capture.code, COAP_RESPONSE_CODE_DELETED,
+		      "unexpected bootstrap delete answer: %d", peer_capture.code);
+
+	rc = peer_request_at(net_sad(&peer_bootstrap_client_address), COAP_METHOD_PUT, "/0/1",
+			     SIRENA_LWM2M_CF_SENML_JSON, payload, (size_t)written, NULL, 0U, -1, NULL);
+	zassert_equal(rc, 0, "the bootstrap write failed: %d", rc);
+	zassert_equal(peer_capture.code, COAP_RESPONSE_CODE_CHANGED,
+		      "unexpected bootstrap write answer: %d", peer_capture.code);
+
+	accepted[0] = COAP_CONTENT_FORMAT_APP_LINK_FORMAT;
+	rc = peer_request_at(net_sad(&peer_bootstrap_client_address), COAP_METHOD_GET, "/3/0", 0U, NULL,
+			     0U, accepted, 1U, -1, NULL);
+	zassert_equal(rc, 0, "the bootstrap discover failed: %d", rc);
+	zassert_equal(peer_capture.code, COAP_RESPONSE_CODE_CONTENT,
+		      "unexpected bootstrap discover answer: %d", peer_capture.code);
+	zassert_true(peer_capture.payload_length > 0U, "the discover carries no payload");
+	zassert_equal(peer_capture.content_format, COAP_CONTENT_FORMAT_APP_LINK_FORMAT,
+		      "unexpected discover content format");
+
+	rc = peer_request_at(net_sad(&peer_bootstrap_client_address), COAP_METHOD_GET, "/9/9", 0U, NULL,
+			     0U, accepted, 1U, -1, NULL);
+	zassert_equal(rc, 0, "the unknown discover failed: %d", rc);
+	zassert_equal(peer_capture.code, COAP_RESPONSE_CODE_NOT_FOUND,
+		      "unexpected unknown discover answer: %d", peer_capture.code);
+
+	rc = peer_request_at(net_sad(&peer_bootstrap_client_address), COAP_METHOD_POST, "/", 0U, NULL,
+			     0U, NULL, 0U, -1, NULL);
+	zassert_equal(rc, 0, "the bootstrap finish failed: %d", rc);
+	zassert_equal(peer_capture.code, COAP_RESPONSE_CODE_CHANGED,
+		      "unexpected bootstrap finish answer: %d", peer_capture.code);
+
+	rc = k_thread_join(&bootstrap_worker, K_SECONDS(20));
+	zassert_equal(rc, 0, "the bootstrap did not finish");
+
+	zassert_equal(bootstrap_rc, 0, "the bootstrap failed: %d", bootstrap_rc);
+	zassert_equal(bootstrap_result.security_instance, 1U, "unexpected security instance");
+	zassert_equal(bootstrap_result.server_instance, 1U, "unexpected server instance");
+}
+#endif
 
 #if IS_ENABLED(CONFIG_SIRENA_LWM2M_TEST_BOOTSTRAP_TIMEOUT)
 ZTEST(sirena_lwm2m_protocol, test_bootstrap_step_timeout_is_bounded)
