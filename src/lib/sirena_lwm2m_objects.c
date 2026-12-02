@@ -1083,6 +1083,8 @@ int sirena_lwm2m_provision_instance(const struct sirena_lwm2m_provisioning *prov
         return rc;
     }
 
+    (void)sirena_lwm2m_objects_set_active_account(instance_id, instance_id);
+
     rc = sirena_lwm2m_objects_ensure_instance(SIRENA_LWM2M_SECURITY_OBJECT_ID, instance_id);
     if (rc != 0) {
         return rc;
