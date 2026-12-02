@@ -498,7 +498,7 @@ static void endpoint_handle_request(struct coap_packet *packet, const struct net
 
 #if IS_ENABLED(CONFIG_SIRENA_LWM2M_BOOTSTRAP)
     if (sirena_lwm2m_bootstrap_session_active()) {
-        uint16_t step_content_format = coap_get_option_int(packet, COAP_OPTION_CONTENT_FORMAT);
+        int step_content_format = coap_get_option_int(packet, COAP_OPTION_CONTENT_FORMAT);
         uint16_t step_payload_length = 0U;
         const uint8_t *step_payload = coap_packet_get_payload(packet, &step_payload_length);
         if (coap_header_get_code(packet) == COAP_METHOD_GET && path_count == 0U) {
@@ -585,9 +585,10 @@ static void endpoint_handle_request(struct coap_packet *packet, const struct net
             coap_header_get_code(packet) == COAP_METHOD_PUT) {
             size_t skipped = 0U;
             bool has_resource = path_count >= 3U;
-            int rc = sirena_lwm2m_bootstrap_apply_write(path[0], path[1], path[2], has_resource,
-                                                         step_content_format >= 0 ? (uint16_t)step_content_format : 0U,
-                                                     step_payload, step_payload_length, &skipped);
+            int rc = sirena_lwm2m_bootstrap_apply_write(
+                path[0], path[1], path[2], has_resource,
+                step_content_format >= 0 ? (uint16_t)step_content_format : 0U, step_payload,
+                step_payload_length, &skipped);
 
             if (rc == 0) {
                 (void)endpoint_send_message(response_type, response_message_id, token_length, token,
