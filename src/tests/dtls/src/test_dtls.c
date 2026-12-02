@@ -313,8 +313,8 @@ static void dtls_peer_start(void)
 			dtls_peer_entry, NULL, NULL, NULL, K_PRIO_PREEMPT(7), 0, K_NO_WAIT);
 }
 
-static int dtls_peer_send_write(const char *path, uint16_t content_format, const void *payload,
-				size_t payload_length)
+static int dtls_peer_send_step(enum coap_method method, const char *path, uint16_t content_format,
+				const void *payload, size_t payload_length)
 {
 	uint8_t buffer[PEER_BUFFER_LEN];
 	uint8_t token[COAP_TOKEN_MAX_LEN];
@@ -329,29 +329,33 @@ static int dtls_peer_send_write(const char *path, uint16_t content_format, const
 	memset(token, 0, sizeof(token));
 
 	rc = coap_packet_init(&request, buffer, sizeof(buffer), COAP_VERSION_1, COAP_TYPE_CON,
-			       sizeof(token), token, COAP_METHOD_PUT, coap_next_id());
-	if (rc < 0) {
+			       sizeof(token), token, method, coap_next_id());
+	if (rc != 0) {
 		return rc;
 	}
 
 	rc = coap_packet_set_path(&request, path);
-	if (rc < 0) {
+	if (rc != 0) {
 		return rc;
 	}
 
-	rc = coap_append_option_int(&request, COAP_OPTION_CONTENT_FORMAT, content_format);
-	if (rc < 0) {
-		return rc;
+	if (content_format != 0U) {
+		rc = coap_append_option_int(&request, COAP_OPTION_CONTENT_FORMAT, content_format);
+		if (rc != 0) {
+			return rc;
+		}
 	}
 
-	rc = coap_packet_append_payload_marker(&request);
-	if (rc < 0) {
-		return rc;
-	}
+	if (payload_length > 0U) {
+		rc = coap_packet_append_payload_marker(&request);
+		if (rc != 0) {
+			return rc;
+		}
 
-	rc = coap_packet_append_payload(&request, payload, (uint16_t)payload_length);
-	if (rc < 0) {
-		return rc;
+		rc = coap_packet_append_payload(&request, payload, (uint16_t)payload_length);
+		if (rc != 0) {
+			return rc;
+		}
 	}
 
 	sent = zsock_sendto(dtls_peer_socket, request.data, request.offset, 0,
@@ -363,38 +367,15 @@ static int dtls_peer_send_write(const char *path, uint16_t content_format, const
 	return 0;
 }
 
-static int dtls_peer_send_delete(const char *path)
+static int dtls_peer_send_write(const char *path, uint16_t content_format, const void *payload,
+				size_t payload_length)
 {
-	uint8_t buffer[PEER_BUFFER_LEN];
-	uint8_t token[COAP_TOKEN_MAX_LEN];
-	struct coap_packet request;
-	ssize_t sent;
-	int rc;
+	return dtls_peer_send_step(COAP_METHOD_PUT, path, content_format, payload, payload_length);
+}
 
-	if (!dtls_client_known) {
-		return -EHOSTUNREACH;
-	}
-
-	memset(token, 0, sizeof(token));
-
-	rc = coap_packet_init(&request, buffer, sizeof(buffer), COAP_VERSION_1, COAP_TYPE_CON,
-			       sizeof(token), token, COAP_METHOD_DELETE, coap_next_id());
-	if (rc != 0) {
-		return rc;
-	}
-
-	rc = coap_packet_set_path(&request, path);
-	if (rc != 0) {
-		return rc;
-	}
-
-	sent = zsock_sendto(dtls_peer_socket, request.data, request.offset, 0,
-			    (struct net_sockaddr *)&dtls_client_address, dtls_client_length);
-	if (sent < 0) {
-		return -errno;
-	}
-
-	return 0;
+static int dtls_peer_send_finish(void)
+{
+	return dtls_peer_send_step(COAP_METHOD_POST, "/", 0U, NULL, 0U);
 }
 
 static void provision_psk(const char *uri, const char *identity, size_t identity_length,
@@ -1151,6 +1132,9 @@ ZTEST(sirena_lwm2m_dtls, test_bootstrap_runs_over_dtls_with_the_bootstrap_accoun
 	rc = dtls_peer_send_write("/0/1", SIRENA_LWM2M_CF_SENML_JSON, payload, (size_t)written);
 	zassert_equal(rc, 0, "the bootstrap write failed: %d", rc);
 
+	rc = dtls_peer_send_finish();
+	zassert_equal(rc, 0, "the bootstrap finish failed: %d", rc);
+
 	rc = k_thread_join(&bootstrap_worker, K_SECONDS(20));
 	zassert_equal(rc, 0, "the bootstrap did not finish");
 	zassert_equal(dtls_bootstrap_rc, 0, "the bootstrap failed: %d", dtls_bootstrap_rc);
@@ -1216,6 +1200,9 @@ ZTEST(sirena_lwm2m_dtls, test_bootstrap_uses_the_credentials_of_the_bootstrap_ac
 
 	rc = dtls_peer_send_write("/0/1", SIRENA_LWM2M_CF_SENML_JSON, payload, (size_t)written);
 	zassert_equal(rc, 0, "the bootstrap write failed: %d", rc);
+
+	rc = dtls_peer_send_finish();
+	zassert_equal(rc, 0, "the bootstrap finish failed: %d", rc);
 
 	rc = k_thread_join(&bootstrap_worker, K_SECONDS(20));
 	zassert_equal(rc, 0, "the bootstrap did not finish");
@@ -1338,6 +1325,9 @@ ZTEST(sirena_lwm2m_dtls, test_bootstrap_survives_the_loss_of_the_bootstrap_crede
 
 	rc = dtls_peer_send_write("/0/1", SIRENA_LWM2M_CF_SENML_JSON, payload, (size_t)written);
 	zassert_equal(rc, 0, "the bootstrap write failed: %d", rc);
+
+	rc = dtls_peer_send_finish();
+	zassert_equal(rc, 0, "the bootstrap finish failed: %d", rc);
 
 	rc = k_thread_join(&bootstrap_worker, K_SECONDS(20));
 	zassert_equal(rc, 0, "the bootstrap did not finish");

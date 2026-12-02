@@ -16,7 +16,6 @@
 #include <zephyr/net/socket.h>
 #include <zephyr/sys/util.h>
 #include <errno.h>
-#include <stdio.h>
 #include <string.h>
 
 #define SIRENA_LWM2M_SECURITY_OBJECT_ID 0U
@@ -227,7 +226,7 @@ int sirena_lwm2m_coap_bootstrap(const struct net_sockaddr_storage *address, cons
     }
 
     deadline = k_uptime_get() + CONFIG_SIRENA_LWM2M_BOOTSTRAP_STEP_TIMEOUT_MS;
-    while (!sirena_lwm2m_bootstrap_step_applied()) {
+    while (!sirena_lwm2m_bootstrap_sequence_done()) {
         if (k_uptime_get() >= deadline) {
             return -ETIMEDOUT;
         }

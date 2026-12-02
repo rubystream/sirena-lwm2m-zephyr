@@ -124,6 +124,7 @@ int sirena_lwm2m_bootstrap_write(const struct sirena_lwm2m_bootstrap_record *rec
                                  size_t count, size_t *skipped);
 
 int sirena_lwm2m_bootstrap_delete(uint16_t object_id, uint16_t instance_id);
+int sirena_lwm2m_bootstrap_delete_object(uint16_t object_id);
 #endif
 
 int sirena_lwm2m_provision_instance(const struct sirena_lwm2m_provisioning *provisioning,

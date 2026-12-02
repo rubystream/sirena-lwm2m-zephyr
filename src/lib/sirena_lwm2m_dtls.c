@@ -428,7 +428,7 @@ int sirena_lwm2m_dtls_bootstrap(const struct net_sockaddr_storage *address, cons
     }
 
     deadline = k_uptime_get() + CONFIG_SIRENA_LWM2M_BOOTSTRAP_STEP_TIMEOUT_MS;
-    while (!sirena_lwm2m_bootstrap_step_applied()) {
+    while (!sirena_lwm2m_bootstrap_sequence_done()) {
         if (k_uptime_get() >= deadline) {
             dtls_session_close();
 
