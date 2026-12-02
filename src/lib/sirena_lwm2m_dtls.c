@@ -401,6 +401,7 @@ int sirena_lwm2m_dtls_bootstrap(const struct net_sockaddr_storage *address, cons
     int rc;
 
     dtls_session_close();
+    location_path[0] = '\0';
 
     rc = dtls_session_open_instance(security_instance, address);
     if (rc != 0) {

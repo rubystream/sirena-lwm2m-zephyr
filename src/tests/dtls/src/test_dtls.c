@@ -41,6 +41,7 @@ extern int sirena_lwm2m_dtls_stop_engine(void);
 #define PEER_BUFFER_LEN 512
 #define PEER_ENDPOINT_NAME "sirena-test"
 #define PEER_DTLS_PORT 5684
+#define PEER_OTHER_DTLS_PORT 5685
 #define PEER_SEC_TAG 2
 #define PEER_PSK_IDENTITY "sirena-psk-identity"
 #define PEER_PSK_KEY "0123456789abcdef"
@@ -60,6 +61,7 @@ struct peer_request {
 static struct peer_request dtls_request;
 static struct peer_request plain_request;
 static char dtls_uri[64];
+static char other_dtls_uri[64];
 static char dtls_uri_without_port[64];
 static char plain_uri[64];
 static char custom_server_uri[64];
@@ -241,7 +243,7 @@ static void dtls_peer_entry(void *first, void *second, void *third)
 			continue;
 		}
 
-		if (coap_header_get_code(&request) >= COAP_RESPONSE_CODE_CONTENT) {
+		if (coap_header_get_code(&request) >= COAP_RESPONSE_CODE_CREATED) {
 			continue;
 		}
 
@@ -577,6 +579,10 @@ static void *suite_setup(void)
 
 	rc = snprintf(dtls_uri_without_port, sizeof(dtls_uri_without_port), "coaps://127.0.0.1");
 	zassert_true(rc > 0 && rc < (int)sizeof(dtls_uri_without_port), "dtls uri build failed");
+
+	rc = snprintf(other_dtls_uri, sizeof(other_dtls_uri), "coaps://127.0.0.1:%u",
+		      PEER_OTHER_DTLS_PORT);
+	zassert_true(rc > 0 && rc < (int)sizeof(other_dtls_uri), "other dtls uri build failed");
 
 	dtls_peer_start();
 
@@ -1168,10 +1174,10 @@ ZTEST(sirena_lwm2m_dtls, test_bootstrap_uses_the_credentials_of_the_bootstrap_ac
 		.binding = "U",
 	};
 	struct sirena_lwm2m_provisioning management_account = {
-		.server_uri = dtls_uri,
+		.server_uri = other_dtls_uri,
 		.security_mode = SIRENA_LWM2M_SECURITY_MODE_PSK,
-		.identity = PEER_PSK_IDENTITY,
-		.identity_length = sizeof(PEER_PSK_IDENTITY) - 1U,
+		.identity = PEER_OTHER_PSK_IDENTITY,
+		.identity_length = sizeof(PEER_OTHER_PSK_IDENTITY) - 1U,
 		.secret_key = PEER_OTHER_PSK_KEY,
 		.secret_key_length = sizeof(PEER_OTHER_PSK_KEY) - 1U,
 		.short_server_id = 2U,
@@ -1188,6 +1194,9 @@ ZTEST(sirena_lwm2m_dtls, test_bootstrap_uses_the_credentials_of_the_bootstrap_ac
 
 	rc = sirena_lwm2m_provision_instance(&management_account, 1U, false);
 	zassert_equal(rc, 0, "the management account provisioning failed: %d", rc);
+
+	rc = sirena_lwm2m_objects_set_active_account(1U, 1U);
+	zassert_equal(rc, 0, "the management account was not made active: %d", rc);
 
 	written = snprintf(payload, sizeof(payload),
 			   "[{\"bn\":\"/0/1/\",\"n\":\"0\",\"v\":\"%s\"},"
