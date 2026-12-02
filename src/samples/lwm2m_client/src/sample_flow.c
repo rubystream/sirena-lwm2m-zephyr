@@ -14,6 +14,9 @@
 #include <errno.h>
 #include <string.h>
 
+#define SIRENA_LWM2M_SECURITY_OBJECT_ID 0U
+#define SIRENA_LWM2M_SECURITY_URI_RESOURCE 0U
+
 static K_MUTEX_DEFINE(sample_lock);
 static struct sirena_lwm2m_sample_state sample_state;
 static bool sample_reset_pending;
@@ -415,6 +418,8 @@ int sirena_lwm2m_sample_run(const struct sirena_lwm2m_sample_config *config)
 #if IS_ENABLED(CONFIG_SIRENA_LWM2M_SAMPLE_BOOTSTRAP)
 	{
 		struct sirena_lwm2m_bootstrap_result result;
+		char uri[CONFIG_SIRENA_LWM2M_SERVER_URI_MAX + 1U];
+		size_t uri_length = sizeof(uri);
 
 		rc = sirena_lwm2m_transport_start();
 		if (rc != 0) {
@@ -432,9 +437,19 @@ int sirena_lwm2m_sample_run(const struct sirena_lwm2m_sample_config *config)
 
 		sample_state_bootstrap(result.security_instance, result.server_instance,
 		                       result.skipped);
+
+		rc = sirena_lwm2m_get_string(SIRENA_LWM2M_SECURITY_OBJECT_ID,
+		                              result.security_instance,
+		                              SIRENA_LWM2M_SECURITY_URI_RESOURCE, uri, &uri_length);
+		if (rc != 0) {
+			printk("sirena lwm2m sample: the bootstrapped account could not be read: %d\n", rc);
+		} else {
+			printk("sirena lwm2m sample: the bootstrapped account is %s\n", uri);
+		}
+
 		printk("sirena lwm2m sample: bootstrapped security instance %u server instance %u "
-		       "skipped %u\n",
-		       result.security_instance, result.server_instance, (unsigned int)result.skipped);
+		       "skipped %zu\n",
+		       result.security_instance, result.server_instance, result.skipped);
 	}
 #endif
 

@@ -160,8 +160,15 @@ exit code; the module never falls back to a local account on its own, that
 choice stays with the application.
 
 ```sh
+npm run build:sample-bootstrap
+npm run run:sample-bootstrap
 npm run test:sample-bootstrap
 ```
+
+`npm run build:sample-bootstrap` and `npm run run:sample-bootstrap` build and
+run the sample itself with the bootstrap flow; the sample needs a bootstrap
+server on the address of its configuration. `npm run test:sample-bootstrap`
+runs the same flow against the local in-process server of the sample suite.
 
 runs the same flow against the local in-process server of the sample suite and
 asserts that the bootstrap happened, that the registration that followed used

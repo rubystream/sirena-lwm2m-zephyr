@@ -6,7 +6,6 @@
 #include <zephyr/net/socket.h>
 #include <zephyr/sys/util.h>
 #include <sirena/lwm2m/codec.h>
-#include <sirena/lwm2m/codec.h>
 #include <sirena/lwm2m/objects.h>
 #include <sirena/lwm2m/firmware_update.h>
 #include "sample_flow.h"
@@ -688,7 +687,9 @@ ZTEST(sirena_lwm2m_sample, test_the_sample_bootstraps_and_registers_with_the_acc
 	zassert_equal(rc, 0, "the peer received no registration");
 
 	zassert_true(peer_bootstrap_received, "the peer received no bootstrap request");
-	zassert_not_null(strstr(peer_registration_payload, "</1/1>"),
+	zassert_true(peer_bootstrap_query_count >= 2U,
+		     "the bootstrap request names no endpoint and no content format");
+	zassert_not_null(strstr(peer_registration_payload, PEER_SERVER_INSTANCE_PATH),
 			 "the registration must carry the account the bootstrap produced");
 
 	for (i = 0; i < 100; i++) {
@@ -702,5 +703,9 @@ ZTEST(sirena_lwm2m_sample, test_the_sample_bootstraps_and_registers_with_the_acc
 	zassert_true(state.bootstrapped, "the sample did not bootstrap");
 	zassert_equal(state.bootstrap_security_instance, 1U, "unexpected security instance");
 	zassert_equal(state.bootstrap_server_instance, 1U, "unexpected server instance");
+
+	rc = k_thread_join(&sample_thread, K_SECONDS(30));
+	zassert_equal(rc, 0, "the sample did not end");
+	zassert_equal(sample_run_result, 0, "the sample run failed: %d", sample_run_result);
 }
 #endif
