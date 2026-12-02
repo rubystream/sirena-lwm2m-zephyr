@@ -12,6 +12,9 @@
 #include <sirena/lwm2m/objects.h>
 #include <sirena/lwm2m/firmware_update.h>
 #include <sirena/lwm2m/transport.h>
+#if IS_ENABLED(CONFIG_SIRENA_LWM2M_BOOTSTRAP)
+#include <sirena/lwm2m/bootstrap.h>
+#endif
 #include "sirena_lwm2m_credentials.h"
 #include <mbedtls/ssl_ciphersuites.h>
 #include <errno.h>
@@ -38,6 +41,7 @@ extern int sirena_lwm2m_dtls_stop_engine(void);
 #define PEER_BUFFER_LEN 512
 #define PEER_ENDPOINT_NAME "sirena-test"
 #define PEER_DTLS_PORT 5684
+#define PEER_OTHER_DTLS_PORT 5685
 #define PEER_SEC_TAG 2
 #define PEER_PSK_IDENTITY "sirena-psk-identity"
 #define PEER_PSK_KEY "0123456789abcdef"
@@ -57,6 +61,7 @@ struct peer_request {
 static struct peer_request dtls_request;
 static struct peer_request plain_request;
 static char dtls_uri[64];
+static char other_dtls_uri[64];
 static char dtls_uri_without_port[64];
 static char plain_uri[64];
 static char custom_server_uri[64];
@@ -238,6 +243,10 @@ static void dtls_peer_entry(void *first, void *second, void *third)
 			continue;
 		}
 
+		if (coap_header_get_code(&request) >= COAP_RESPONSE_CODE_CREATED) {
+			continue;
+		}
+
 		peer_record(&dtls_request, &request, buffer[1] & 0x07U);
 
 		memcpy(&dtls_client_address, &peer_address, peer_length);
@@ -302,6 +311,90 @@ static void dtls_peer_start(void)
 
 	k_thread_create(&dtls_peer_thread, dtls_peer_stack, K_THREAD_STACK_SIZEOF(dtls_peer_stack),
 			dtls_peer_entry, NULL, NULL, NULL, K_PRIO_PREEMPT(7), 0, K_NO_WAIT);
+}
+
+static int dtls_peer_send_write(const char *path, uint16_t content_format, const void *payload,
+				size_t payload_length)
+{
+	uint8_t buffer[PEER_BUFFER_LEN];
+	uint8_t token[COAP_TOKEN_MAX_LEN];
+	struct coap_packet request;
+	ssize_t sent;
+	int rc;
+
+	if (!dtls_client_known) {
+		return -EHOSTUNREACH;
+	}
+
+	memset(token, 0, sizeof(token));
+
+	rc = coap_packet_init(&request, buffer, sizeof(buffer), COAP_VERSION_1, COAP_TYPE_CON,
+			       sizeof(token), token, COAP_METHOD_PUT, coap_next_id());
+	if (rc < 0) {
+		return rc;
+	}
+
+	rc = coap_packet_set_path(&request, path);
+	if (rc < 0) {
+		return rc;
+	}
+
+	rc = coap_append_option_int(&request, COAP_OPTION_CONTENT_FORMAT, content_format);
+	if (rc < 0) {
+		return rc;
+	}
+
+	rc = coap_packet_append_payload_marker(&request);
+	if (rc < 0) {
+		return rc;
+	}
+
+	rc = coap_packet_append_payload(&request, payload, (uint16_t)payload_length);
+	if (rc < 0) {
+		return rc;
+	}
+
+	sent = zsock_sendto(dtls_peer_socket, request.data, request.offset, 0,
+			    (struct net_sockaddr *)&dtls_client_address, dtls_client_length);
+	if (sent < 0) {
+		return -errno;
+	}
+
+	return 0;
+}
+
+static int dtls_peer_send_delete(const char *path)
+{
+	uint8_t buffer[PEER_BUFFER_LEN];
+	uint8_t token[COAP_TOKEN_MAX_LEN];
+	struct coap_packet request;
+	ssize_t sent;
+	int rc;
+
+	if (!dtls_client_known) {
+		return -EHOSTUNREACH;
+	}
+
+	memset(token, 0, sizeof(token));
+
+	rc = coap_packet_init(&request, buffer, sizeof(buffer), COAP_VERSION_1, COAP_TYPE_CON,
+			       sizeof(token), token, COAP_METHOD_DELETE, coap_next_id());
+	if (rc != 0) {
+		return rc;
+	}
+
+	rc = coap_packet_set_path(&request, path);
+	if (rc != 0) {
+		return rc;
+	}
+
+	sent = zsock_sendto(dtls_peer_socket, request.data, request.offset, 0,
+			    (struct net_sockaddr *)&dtls_client_address, dtls_client_length);
+	if (sent < 0) {
+		return -errno;
+	}
+
+	return 0;
 }
 
 static void provision_psk(const char *uri, const char *identity, size_t identity_length,
@@ -486,6 +579,10 @@ static void *suite_setup(void)
 
 	rc = snprintf(dtls_uri_without_port, sizeof(dtls_uri_without_port), "coaps://127.0.0.1");
 	zassert_true(rc > 0 && rc < (int)sizeof(dtls_uri_without_port), "dtls uri build failed");
+
+	rc = snprintf(other_dtls_uri, sizeof(other_dtls_uri), "coaps://127.0.0.1:%u",
+		      PEER_OTHER_DTLS_PORT);
+	zassert_true(rc > 0 && rc < (int)sizeof(other_dtls_uri), "other dtls uri build failed");
 
 	dtls_peer_start();
 
@@ -980,4 +1077,314 @@ ZTEST(sirena_lwm2m_dtls, test_firmware_package_multi_block_over_secure_binding)
 	zassert_equal(state, SIRENA_LWM2M_FIRMWARE_UPDATE_STATE_DOWNLOADED, "state not downloaded");
 }
 
+#endif
+
+#if IS_ENABLED(CONFIG_SIRENA_LWM2M_BOOTSTRAP)
+static struct sirena_lwm2m_bootstrap_result dtls_bootstrap_result;
+static int dtls_bootstrap_rc;
+K_THREAD_STACK_DEFINE(dtls_bootstrap_stack, 2048);
+
+static void dtls_bootstrap_thread(void *first, void *second, void *third)
+{
+	(void)first;
+	(void)second;
+	(void)third;
+
+	dtls_bootstrap_rc = sirena_lwm2m_bootstrap(&dtls_bootstrap_result);
+}
+
+static bool dtls_peer_wait_for_path(const char *path, int timeout_ms)
+{
+	int64_t deadline = k_uptime_get() + timeout_ms;
+
+	while (k_uptime_get() < deadline) {
+		if (dtls_request.received && strcmp(dtls_request.path, path) == 0) {
+			return true;
+		}
+
+		k_msleep(10);
+	}
+
+	return false;
+}
+
+ZTEST(sirena_lwm2m_dtls, test_bootstrap_runs_over_dtls_with_the_bootstrap_account)
+{
+	struct sirena_lwm2m_provisioning provisioning = {
+		.server_uri = dtls_uri,
+		.security_mode = SIRENA_LWM2M_SECURITY_MODE_PSK,
+		.identity = PEER_PSK_IDENTITY,
+		.identity_length = sizeof(PEER_PSK_IDENTITY) - 1U,
+		.secret_key = PEER_PSK_KEY,
+		.secret_key_length = sizeof(PEER_PSK_KEY) - 1U,
+		.short_server_id = 1U,
+		.lifetime = PEER_LIFETIME,
+		.binding = "U",
+	};
+	struct k_thread bootstrap_worker;
+	char payload[512];
+	int written;
+	int rc;
+
+	rc = sirena_lwm2m_provision_instance(&provisioning, 0U, true);
+	zassert_equal(rc, 0, "the bootstrap account provisioning failed: %d", rc);
+
+	written = snprintf(payload, sizeof(payload),
+			   "[{\"bn\":\"/0/1/\",\"n\":\"0\",\"v\":\"%s\"},"
+			   "{\"bn\":\"/0/1/\",\"n\":\"2\",\"v\":0},"
+			   "{\"bn\":\"/0/1/\",\"n\":\"3\",\"v\":\"%s\"},"
+			   "{\"bn\":\"/0/1/\",\"n\":\"5\",\"v\":\"%s\"},"
+			   "{\"bn\":\"/1/1/\",\"n\":\"0\",\"v\":1},"
+			   "{\"bn\":\"/1/1/\",\"n\":\"1\",\"v\":%u}]",
+			   dtls_uri, PEER_PSK_IDENTITY, PEER_PSK_KEY, PEER_LIFETIME);
+	zassert_true(written > 0 && written < (int)sizeof(payload), "the payload build failed");
+
+	dtls_bootstrap_rc = -EINPROGRESS;
+	k_thread_create(&bootstrap_worker, dtls_bootstrap_stack, 2048, dtls_bootstrap_thread, NULL,
+			NULL, NULL, K_PRIO_PREEMPT(4), 0, K_NO_WAIT);
+
+	zassert_true(dtls_peer_wait_for_path("/bs", 10000), "the peer received no bootstrap request");
+	zassert_true(peer_has_query(&dtls_request, "ep=sirena-test"),
+		     "the bootstrap request names no endpoint");
+	zassert_true(dtls_request.query_count >= 2U, "the bootstrap request states no content format");
+
+	rc = dtls_peer_send_write("/0/1", SIRENA_LWM2M_CF_SENML_JSON, payload, (size_t)written);
+	zassert_equal(rc, 0, "the bootstrap write failed: %d", rc);
+
+	rc = k_thread_join(&bootstrap_worker, K_SECONDS(20));
+	zassert_equal(rc, 0, "the bootstrap did not finish");
+	zassert_equal(dtls_bootstrap_rc, 0, "the bootstrap failed: %d", dtls_bootstrap_rc);
+	zassert_equal(dtls_bootstrap_result.security_instance, 1U, "unexpected security instance");
+	zassert_equal(dtls_bootstrap_result.server_instance, 1U, "unexpected server instance");
+
+	zassert_true(dtls_peer_wait_for_path("/rd", 10000), "the peer received no registration");
+}
+
+ZTEST(sirena_lwm2m_dtls, test_bootstrap_uses_the_credentials_of_the_bootstrap_account)
+{
+	struct sirena_lwm2m_provisioning bootstrap_account = {
+		.server_uri = dtls_uri,
+		.security_mode = SIRENA_LWM2M_SECURITY_MODE_PSK,
+		.identity = PEER_PSK_IDENTITY,
+		.identity_length = sizeof(PEER_PSK_IDENTITY) - 1U,
+		.secret_key = PEER_PSK_KEY,
+		.secret_key_length = sizeof(PEER_PSK_KEY) - 1U,
+		.short_server_id = 1U,
+		.lifetime = PEER_LIFETIME,
+		.binding = "U",
+	};
+	struct sirena_lwm2m_provisioning management_account = {
+		.server_uri = other_dtls_uri,
+		.security_mode = SIRENA_LWM2M_SECURITY_MODE_PSK,
+		.identity = PEER_OTHER_PSK_IDENTITY,
+		.identity_length = sizeof(PEER_OTHER_PSK_IDENTITY) - 1U,
+		.secret_key = PEER_OTHER_PSK_KEY,
+		.secret_key_length = sizeof(PEER_OTHER_PSK_KEY) - 1U,
+		.short_server_id = 2U,
+		.lifetime = PEER_LIFETIME,
+		.binding = "U",
+	};
+	char payload[512];
+	struct k_thread bootstrap_worker;
+	int written;
+	int rc;
+
+	rc = sirena_lwm2m_provision_instance(&bootstrap_account, 0U, true);
+	zassert_equal(rc, 0, "the bootstrap account provisioning failed: %d", rc);
+
+	rc = sirena_lwm2m_provision_instance(&management_account, 1U, false);
+	zassert_equal(rc, 0, "the management account provisioning failed: %d", rc);
+
+	rc = sirena_lwm2m_objects_set_active_account(1U, 1U);
+	zassert_equal(rc, 0, "the management account was not made active: %d", rc);
+
+	written = snprintf(payload, sizeof(payload),
+			   "[{\"bn\":\"/0/1/\",\"n\":\"0\",\"v\":\"%s\"},"
+			   "{\"bn\":\"/0/1/\",\"n\":\"2\",\"v\":0},"
+			   "{\"bn\":\"/0/1/\",\"n\":\"3\",\"v\":\"%s\"},"
+			   "{\"bn\":\"/0/1/\",\"n\":\"5\",\"v\":\"%s\"},"
+			   "{\"bn\":\"/1/1/\",\"n\":\"0\",\"v\":1},"
+			   "{\"bn\":\"/1/1/\",\"n\":\"1\",\"v\":%u}]",
+			   dtls_uri, PEER_PSK_IDENTITY, PEER_PSK_KEY, PEER_LIFETIME);
+	zassert_true(written > 0 && written < (int)sizeof(payload), "the payload build failed");
+
+	dtls_bootstrap_rc = -EINPROGRESS;
+	k_thread_create(&bootstrap_worker, dtls_bootstrap_stack, 2048, dtls_bootstrap_thread, NULL,
+			NULL, NULL, K_PRIO_PREEMPT(4), 0, K_NO_WAIT);
+
+	zassert_true(dtls_peer_wait_for_path("/bs", 10000), "the peer received no bootstrap request");
+
+	rc = dtls_peer_send_write("/0/1", SIRENA_LWM2M_CF_SENML_JSON, payload, (size_t)written);
+	zassert_equal(rc, 0, "the bootstrap write failed: %d", rc);
+
+	rc = k_thread_join(&bootstrap_worker, K_SECONDS(20));
+	zassert_equal(rc, 0, "the bootstrap did not finish");
+	zassert_equal(dtls_bootstrap_rc, 0, "the bootstrap failed: %d", dtls_bootstrap_rc);
+}
+
+ZTEST(sirena_lwm2m_dtls, test_bootstrap_fails_without_the_credentials)
+{
+	struct sirena_lwm2m_provisioning provisioning = {
+		.server_uri = dtls_uri,
+		.security_mode = SIRENA_LWM2M_SECURITY_MODE_PSK,
+		.identity = NULL,
+		.identity_length = 0U,
+		.secret_key = PEER_PSK_KEY,
+		.secret_key_length = sizeof(PEER_PSK_KEY) - 1U,
+		.short_server_id = 1U,
+		.lifetime = PEER_LIFETIME,
+		.binding = "U",
+	};
+	struct sirena_lwm2m_bootstrap_result result;
+	int rc;
+
+	rc = sirena_lwm2m_provision_instance(&provisioning, 0U, true);
+	zassert_equal(rc, 0, "the bootstrap account provisioning failed: %d", rc);
+
+	rc = sirena_lwm2m_bootstrap(&result);
+	zassert_equal(rc, -ENOENT, "a missing pre-shared key identity must be refused");
+	zassert_false(dtls_request.received, "no request must reach the server");
+}
+
+ZTEST(sirena_lwm2m_dtls, test_bootstrap_fails_with_a_wrong_pre_shared_key)
+{
+	struct sirena_lwm2m_provisioning provisioning = {
+		.server_uri = dtls_uri,
+		.security_mode = SIRENA_LWM2M_SECURITY_MODE_PSK,
+		.identity = PEER_PSK_IDENTITY,
+		.identity_length = sizeof(PEER_PSK_IDENTITY) - 1U,
+		.secret_key = PEER_OTHER_PSK_KEY,
+		.secret_key_length = sizeof(PEER_OTHER_PSK_KEY) - 1U,
+		.short_server_id = 1U,
+		.lifetime = PEER_LIFETIME,
+		.binding = "U",
+	};
+	struct sirena_lwm2m_bootstrap_result result;
+	int rc;
+
+	rc = sirena_lwm2m_provision_instance(&provisioning, 0U, true);
+	zassert_equal(rc, 0, "the bootstrap account provisioning failed: %d", rc);
+
+	rc = sirena_lwm2m_bootstrap(&result);
+	zassert_not_equal(rc, 0, "the handshake must fail with a wrong pre-shared key");
+	zassert_false(dtls_request.received, "no request must reach the server");
+}
+
+ZTEST(sirena_lwm2m_dtls, test_bootstrap_refuses_the_unsupported_security_modes)
+{
+	struct sirena_lwm2m_provisioning provisioning = {
+		.server_uri = dtls_uri,
+		.security_mode = SIRENA_LWM2M_SECURITY_MODE_NOSEC,
+		.short_server_id = 1U,
+		.lifetime = PEER_LIFETIME,
+		.binding = "U",
+	};
+	struct sirena_lwm2m_bootstrap_result result;
+	int rc;
+
+	rc = sirena_lwm2m_provision_instance(&provisioning, 0U, true);
+	zassert_equal(rc, 0, "the bootstrap account provisioning failed: %d", rc);
+
+	rc = sirena_lwm2m_bootstrap(&result);
+	zassert_equal(rc, -EINVAL, "the noSec mode must be refused on the secure session");
+	zassert_false(dtls_request.received, "no request must reach the server");
+}
+
+ZTEST(sirena_lwm2m_dtls, test_bootstrap_survives_the_loss_of_the_bootstrap_credentials)
+{
+	struct sirena_lwm2m_provisioning provisioning = {
+		.server_uri = dtls_uri,
+		.security_mode = SIRENA_LWM2M_SECURITY_MODE_PSK,
+		.identity = PEER_PSK_IDENTITY,
+		.identity_length = sizeof(PEER_PSK_IDENTITY) - 1U,
+		.secret_key = PEER_PSK_KEY,
+		.secret_key_length = sizeof(PEER_PSK_KEY) - 1U,
+		.short_server_id = 1U,
+		.lifetime = PEER_LIFETIME,
+		.binding = "U",
+	};
+	struct k_thread bootstrap_worker;
+	char payload[512];
+	int written;
+	int rc;
+
+	rc = sirena_lwm2m_provision_instance(&provisioning, 0U, true);
+	zassert_equal(rc, 0, "the bootstrap account provisioning failed: %d", rc);
+
+	written = snprintf(payload, sizeof(payload),
+			   "[{\"bn\":\"/0/1/\",\"n\":\"0\",\"v\":\"%s\"},"
+			   "{\"bn\":\"/0/1/\",\"n\":\"2\",\"v\":0},"
+			   "{\"bn\":\"/0/1/\",\"n\":\"3\",\"v\":\"%s\"},"
+			   "{\"bn\":\"/0/1/\",\"n\":\"5\",\"v\":\"%s\"},"
+			   "{\"bn\":\"/1/1/\",\"n\":\"0\",\"v\":1},"
+			   "{\"bn\":\"/1/1/\",\"n\":\"1\",\"v\":%u}]",
+			   dtls_uri, PEER_PSK_IDENTITY, PEER_PSK_KEY, PEER_LIFETIME);
+	zassert_true(written > 0 && written < (int)sizeof(payload), "the payload build failed");
+
+	dtls_bootstrap_rc = -EINPROGRESS;
+	k_thread_create(&bootstrap_worker, dtls_bootstrap_stack, 2048, dtls_bootstrap_thread, NULL,
+			NULL, NULL, K_PRIO_PREEMPT(4), 0, K_NO_WAIT);
+
+	zassert_true(dtls_peer_wait_for_path("/bs", 10000), "the peer received no bootstrap request");
+
+	rc = sirena_lwm2m_set_string(SECURITY_OBJECT_ID, 0U, 0U, "");
+	zassert_equal(rc, 0, "the uri of the bootstrap account was not cleared");
+
+	rc = sirena_lwm2m_set_opaque(SECURITY_OBJECT_ID, 0U, 3U, NULL, 0U);
+	zassert_equal(rc, 0, "the identity of the bootstrap account was not cleared");
+
+	rc = sirena_lwm2m_set_opaque(SECURITY_OBJECT_ID, 0U, 5U, NULL, 0U);
+	zassert_equal(rc, 0, "the secret key of the bootstrap account was not cleared");
+
+	rc = dtls_peer_send_write("/0/1", SIRENA_LWM2M_CF_SENML_JSON, payload, (size_t)written);
+	zassert_equal(rc, 0, "the bootstrap write failed: %d", rc);
+
+	rc = k_thread_join(&bootstrap_worker, K_SECONDS(20));
+	zassert_equal(rc, 0, "the bootstrap did not finish");
+	zassert_equal(dtls_bootstrap_rc, 0, "the bootstrap failed: %d", dtls_bootstrap_rc);
+	zassert_equal(dtls_bootstrap_result.security_instance, 1U, "unexpected security instance");
+}
+
+ZTEST(sirena_lwm2m_dtls, test_bootstrap_accepts_the_certificate_and_the_raw_public_key_modes)
+{
+	struct sirena_lwm2m_provisioning certificate_account = {
+		.server_uri = dtls_uri,
+		.security_mode = SIRENA_LWM2M_SECURITY_MODE_CERTIFICATE,
+		.identity = DTLS_CERT_CLIENT,
+		.identity_length = sizeof(DTLS_CERT_CLIENT) - 1U,
+		.server_public_key = DTLS_CERT_TRUST,
+		.server_public_key_length = sizeof(DTLS_CERT_TRUST) - 1U,
+		.secret_key = DTLS_CERT_KEY,
+		.secret_key_length = sizeof(DTLS_CERT_KEY) - 1U,
+		.short_server_id = 1U,
+		.lifetime = PEER_LIFETIME,
+		.binding = "U",
+	};
+	struct sirena_lwm2m_provisioning raw_public_key_account = {
+		.server_uri = dtls_uri,
+		.security_mode = SIRENA_LWM2M_SECURITY_MODE_RPK,
+		.identity = DTLS_CERT_CLIENT,
+		.identity_length = sizeof(DTLS_CERT_CLIENT) - 1U,
+		.server_public_key = DTLS_CERT_TRUST,
+		.server_public_key_length = sizeof(DTLS_CERT_TRUST) - 1U,
+		.short_server_id = 1U,
+		.lifetime = PEER_LIFETIME,
+		.binding = "U",
+	};
+	struct sirena_lwm2m_bootstrap_result result;
+	int rc;
+
+	rc = sirena_lwm2m_provision_instance(&certificate_account, 0U, true);
+	zassert_equal(rc, 0, "the certificate account provisioning failed: %d", rc);
+
+	rc = sirena_lwm2m_bootstrap(&result);
+	zassert_not_equal(rc, -ENOTSUP, "the certificate mode must be accepted");
+
+	rc = sirena_lwm2m_provision_instance(&raw_public_key_account, 0U, true);
+	zassert_equal(rc, 0, "the raw public key account provisioning failed: %d", rc);
+
+	rc = sirena_lwm2m_bootstrap(&result);
+	zassert_not_equal(rc, -ENOTSUP, "the raw public key mode must be accepted");
+	zassert_not_equal(rc, -ENOENT, "the raw public key material must be accepted");
+}
 #endif

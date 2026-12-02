@@ -14,7 +14,6 @@
 
 #define SIRENA_LWM2M_SECURITY_OBJECT_ID 0U
 #define SIRENA_LWM2M_SECURITY_URI_RESOURCE 0U
-#define SIRENA_LWM2M_SECURITY_MODE_RESOURCE 2U
 #define SIRENA_LWM2M_SECURITY_BOOTSTRAP_RESOURCE 1U
 #define SIRENA_LWM2M_BOOTSTRAP_PATH "/bs"
 #define SIRENA_LWM2M_BOOTSTRAP_PATH_MAX (CONFIG_SIRENA_LWM2M_ENDPOINT_NAME_MAX + 32U)
@@ -108,16 +107,25 @@ int sirena_lwm2m_bootstrap_apply_write(uint16_t object_id, uint16_t instance_id,
     return 0;
 }
 
-static int bootstrap_exchange(const struct net_sockaddr_storage *address, const char *path)
+static int bootstrap_exchange(const struct net_sockaddr_storage *address, const char *path,
+                              enum sirena_lwm2m_uri_scheme scheme, uint16_t security_instance)
 {
+    switch (scheme) {
 #if IS_ENABLED(CONFIG_SIRENA_LWM2M_TRANSPORT_COAP)
-    return sirena_lwm2m_coap_bootstrap(address, path);
-#else
-    (void)address;
-    (void)path;
-
-    return -ENOTSUP;
+    case SIRENA_LWM2M_URI_SCHEME_COAP:
+        return sirena_lwm2m_coap_bootstrap(address, path, security_instance);
 #endif
+#if IS_ENABLED(CONFIG_SIRENA_LWM2M_TRANSPORT_DTLS)
+    case SIRENA_LWM2M_URI_SCHEME_COAPS:
+        return sirena_lwm2m_dtls_bootstrap(address, path, security_instance);
+#endif
+    default:
+        (void)address;
+        (void)path;
+        (void)security_instance;
+
+        return -ENOTSUP;
+    }
 }
 
 int sirena_lwm2m_bootstrap_session(struct sirena_lwm2m_bootstrap_result *result)
@@ -125,6 +133,8 @@ int sirena_lwm2m_bootstrap_session(struct sirena_lwm2m_bootstrap_result *result)
     uint16_t bootstrap_security = 0U;
     uint16_t management_security = 0U;
     uint16_t management_server = 0U;
+    uint16_t previous_security = 0U;
+    uint16_t previous_server = 0U;
     enum sirena_lwm2m_uri_scheme scheme;
     char path[SIRENA_LWM2M_BOOTSTRAP_PATH_MAX];
     char server_uri[CONFIG_SIRENA_LWM2M_SERVER_URI_MAX + 1U];
@@ -146,10 +156,15 @@ int sirena_lwm2m_bootstrap_session(struct sirena_lwm2m_bootstrap_result *result)
     result->server_instance = 0U;
     result->skipped = 0U;
 
+    previous_security = sirena_lwm2m_objects_active_security_instance();
+    previous_server = sirena_lwm2m_objects_active_server_instance();
+
     rc = find_bootstrap_account(&bootstrap_security);
     if (rc != 0) {
         goto out;
     }
+
+    (void)sirena_lwm2m_objects_set_active_account(bootstrap_security, previous_server);
 
     rc = sirena_lwm2m_get_string(SIRENA_LWM2M_SECURITY_OBJECT_ID, bootstrap_security,
                                  SIRENA_LWM2M_SECURITY_URI_RESOURCE, server_uri, &uri_length);
@@ -167,23 +182,6 @@ int sirena_lwm2m_bootstrap_session(struct sirena_lwm2m_bootstrap_result *result)
         goto out;
     }
 
-#if IS_ENABLED(CONFIG_SIRENA_LWM2M_TRANSPORT_COAP)
-    {
-        int64_t mode;
-
-        rc = sirena_lwm2m_get_integer(SIRENA_LWM2M_SECURITY_OBJECT_ID, bootstrap_security,
-                                      SIRENA_LWM2M_SECURITY_MODE_RESOURCE, &mode);
-        if (rc != 0) {
-            goto out;
-        }
-
-        if (mode != SIRENA_LWM2M_SECURITY_MODE_NOSEC) {
-            rc = -ENOTSUP;
-            goto out;
-        }
-    }
-#endif
-
     written = snprintf(path, sizeof(path), "%s?ep=%s&pct=%u", SIRENA_LWM2M_BOOTSTRAP_PATH,
                        sirena_lwm2m_transport_endpoint_name(),
                        (unsigned int)CONFIG_SIRENA_LWM2M_PREFERRED_CONTENT_FORMAT);
@@ -192,12 +190,17 @@ int sirena_lwm2m_bootstrap_session(struct sirena_lwm2m_bootstrap_result *result)
         goto out;
     }
 
+    rc = sirena_lwm2m_transport_start_scheme(scheme);
+    if (rc != 0) {
+        goto out;
+    }
+
     bootstrap_session_active = true;
     bootstrap_step_applied = false;
     bootstrap_step_error = 0;
     bootstrap_skipped = 0U;
 
-    rc = bootstrap_exchange(&storage, path);
+    rc = bootstrap_exchange(&storage, path, scheme, bootstrap_security);
 
     bootstrap_session_active = false;
 
@@ -221,6 +224,12 @@ int sirena_lwm2m_bootstrap_session(struct sirena_lwm2m_bootstrap_result *result)
     result->skipped = bootstrap_skipped;
 
 out:
+    bootstrap_session_active = false;
+
+    if (rc != 0) {
+        (void)sirena_lwm2m_objects_set_active_account(previous_security, previous_server);
+    }
+
     bootstrap_release();
 
     return rc;

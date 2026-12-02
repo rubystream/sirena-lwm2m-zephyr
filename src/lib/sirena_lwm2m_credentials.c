@@ -33,7 +33,7 @@ void sirena_lwm2m_credentials_release(sec_tag_t tag)
     (void)tls_credential_delete(tag, TLS_CREDENTIAL_CA_CERTIFICATE);
 }
 
-static int psk_credentials_register(sec_tag_t tag)
+static int psk_credentials_register(sec_tag_t tag, uint16_t security_instance)
 {
     const void *identity = NULL;
     const void *secret_key = NULL;
@@ -41,14 +41,14 @@ static int psk_credentials_register(sec_tag_t tag)
     size_t secret_key_length = 0U;
     int rc;
 
-    rc = sirena_lwm2m_get_opaque_ref(SIRENA_LWM2M_SECURITY_OBJECT_ID, sirena_lwm2m_objects_active_security_instance(),
+    rc = sirena_lwm2m_get_opaque_ref(SIRENA_LWM2M_SECURITY_OBJECT_ID, security_instance,
                                       SIRENA_LWM2M_IDENTITY_RESOURCE, &identity,
                                       &identity_length);
     if (rc != 0) {
         return rc;
     }
 
-    rc = sirena_lwm2m_get_opaque_ref(SIRENA_LWM2M_SECURITY_OBJECT_ID, sirena_lwm2m_objects_active_security_instance(),
+    rc = sirena_lwm2m_get_opaque_ref(SIRENA_LWM2M_SECURITY_OBJECT_ID, security_instance,
                                       SIRENA_LWM2M_SECRET_KEY_RESOURCE, &secret_key,
                                       &secret_key_length);
     if (rc != 0) {
@@ -94,7 +94,7 @@ static int psk_credentials_register(sec_tag_t tag)
     return 0;
 }
 
-static int certificate_credentials_register(sec_tag_t tag)
+static int certificate_credentials_register(sec_tag_t tag, uint16_t security_instance)
 {
     const void *client_certificate = NULL;
     const void *trust_anchor = NULL;
@@ -104,21 +104,21 @@ static int certificate_credentials_register(sec_tag_t tag)
     size_t private_key_length = 0U;
     int rc;
 
-    rc = sirena_lwm2m_get_opaque_ref(SIRENA_LWM2M_SECURITY_OBJECT_ID, sirena_lwm2m_objects_active_security_instance(),
+    rc = sirena_lwm2m_get_opaque_ref(SIRENA_LWM2M_SECURITY_OBJECT_ID, security_instance,
                                       SIRENA_LWM2M_CLIENT_CERTIFICATE_RESOURCE,
                                       &client_certificate, &client_certificate_length);
     if (rc != 0) {
         return rc;
     }
 
-    rc = sirena_lwm2m_get_opaque_ref(SIRENA_LWM2M_SECURITY_OBJECT_ID, sirena_lwm2m_objects_active_security_instance(),
+    rc = sirena_lwm2m_get_opaque_ref(SIRENA_LWM2M_SECURITY_OBJECT_ID, security_instance,
                                       SIRENA_LWM2M_TRUST_ANCHOR_RESOURCE,
                                       &trust_anchor, &trust_anchor_length);
     if (rc != 0) {
         return rc;
     }
 
-    rc = sirena_lwm2m_get_opaque_ref(SIRENA_LWM2M_SECURITY_OBJECT_ID, sirena_lwm2m_objects_active_security_instance(),
+    rc = sirena_lwm2m_get_opaque_ref(SIRENA_LWM2M_SECURITY_OBJECT_ID, security_instance,
                                       SIRENA_LWM2M_PRIVATE_KEY_RESOURCE,
                                       &private_key, &private_key_length);
     if (rc != 0) {
@@ -178,7 +178,7 @@ static int certificate_credentials_register(sec_tag_t tag)
     return 0;
 }
 
-static int rpk_credentials_register(sec_tag_t tag)
+static int rpk_credentials_register(sec_tag_t tag, uint16_t security_instance)
 {
     const void *client_public_key = NULL;
     const void *peer_public_key = NULL;
@@ -186,7 +186,7 @@ static int rpk_credentials_register(sec_tag_t tag)
     size_t peer_public_key_length = 0U;
     int rc;
 
-    rc = sirena_lwm2m_get_opaque_ref(SIRENA_LWM2M_SECURITY_OBJECT_ID, sirena_lwm2m_objects_active_security_instance(),
+    rc = sirena_lwm2m_get_opaque_ref(SIRENA_LWM2M_SECURITY_OBJECT_ID, security_instance,
                                       SIRENA_LWM2M_IDENTITY_RESOURCE,
                                       &client_public_key,
                                       &client_public_key_length);
@@ -194,7 +194,7 @@ static int rpk_credentials_register(sec_tag_t tag)
         return rc;
     }
 
-    rc = sirena_lwm2m_get_opaque_ref(SIRENA_LWM2M_SECURITY_OBJECT_ID, sirena_lwm2m_objects_active_security_instance(),
+    rc = sirena_lwm2m_get_opaque_ref(SIRENA_LWM2M_SECURITY_OBJECT_ID, security_instance,
                                       SIRENA_LWM2M_TRUST_ANCHOR_RESOURCE,
                                       &peer_public_key, &peer_public_key_length);
     if (rc != 0) {
@@ -239,17 +239,18 @@ static int rpk_credentials_register(sec_tag_t tag)
 }
 
 
-int sirena_lwm2m_credentials_register_mode(sec_tag_t tag, int64_t mode)
+int sirena_lwm2m_credentials_register_instance(sec_tag_t tag, int64_t mode,
+                                              uint16_t security_instance)
 {
     switch (mode) {
     case SIRENA_LWM2M_SECURITY_MODE_PSK:
-        return psk_credentials_register(tag);
+        return psk_credentials_register(tag, security_instance);
 
     case SIRENA_LWM2M_SECURITY_MODE_CERTIFICATE:
-        return certificate_credentials_register(tag);
+        return certificate_credentials_register(tag, security_instance);
 
     case SIRENA_LWM2M_SECURITY_MODE_RPK:
-        return rpk_credentials_register(tag);
+        return rpk_credentials_register(tag, security_instance);
 
     case SIRENA_LWM2M_SECURITY_MODE_NOSEC:
         sirena_lwm2m_credentials_release(tag);
@@ -261,13 +262,20 @@ int sirena_lwm2m_credentials_register_mode(sec_tag_t tag, int64_t mode)
     }
 }
 
+int sirena_lwm2m_credentials_register_mode(sec_tag_t tag, int64_t mode)
+{
+    return sirena_lwm2m_credentials_register_instance(tag, mode,
+                                                      sirena_lwm2m_objects_active_security_instance());
+}
+
 
 int sirena_lwm2m_credentials_register_one(sec_tag_t tag)
 {
     int64_t mode;
     int rc;
 
-    rc = sirena_lwm2m_get_integer(SIRENA_LWM2M_SECURITY_OBJECT_ID, sirena_lwm2m_objects_active_security_instance(),
+    rc = sirena_lwm2m_get_integer(SIRENA_LWM2M_SECURITY_OBJECT_ID,
+                                  sirena_lwm2m_objects_active_security_instance(),
                                   SIRENA_LWM2M_SECURITY_MODE_RESOURCE, &mode);
     if (rc != 0) {
         return rc;
