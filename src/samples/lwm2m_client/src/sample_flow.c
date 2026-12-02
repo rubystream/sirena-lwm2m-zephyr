@@ -3,6 +3,9 @@
 #if IS_ENABLED(CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL)
 #include <sirena/lwm2m/firmware_update.h>
 #endif
+#if IS_ENABLED(CONFIG_SIRENA_LWM2M_BOOTSTRAP)
+#include <sirena/lwm2m/bootstrap.h>
+#endif
 #include <sirena/lwm2m/objects.h>
 #include <sirena/lwm2m/protocol.h>
 #include <sirena/lwm2m/transport.h>
@@ -20,6 +23,17 @@ static void sample_state_error(int error)
 	k_mutex_lock(&sample_lock, K_FOREVER);
 	sample_state.last_error = error;
 	k_mutex_unlock(&sample_lock);
+}
+
+static void sample_state_bootstrap(uint16_t security_instance, uint16_t server_instance,
+                                  size_t skipped)
+{
+    k_mutex_lock(&sample_lock, K_FOREVER);
+    sample_state.bootstrapped = true;
+    sample_state.bootstrap_security_instance = security_instance;
+    sample_state.bootstrap_server_instance = server_instance;
+    sample_state.bootstrap_skipped = skipped;
+    k_mutex_unlock(&sample_lock);
 }
 
 static void sample_state_registered(void)
@@ -215,7 +229,11 @@ static int sample_prepare(const struct sirena_lwm2m_sample_config *config)
 		return rc;
 	}
 
+#if IS_ENABLED(CONFIG_SIRENA_LWM2M_SAMPLE_BOOTSTRAP)
+	rc = sirena_lwm2m_provision_instance(&provisioning, 0U, true);
+#else
 	rc = sirena_lwm2m_provision(&provisioning);
+#endif
 	if (rc != 0) {
 		printk("sirena lwm2m sample: the provisioning failed: %d\n", rc);
 		return rc;
@@ -393,6 +411,32 @@ int sirena_lwm2m_sample_run(const struct sirena_lwm2m_sample_config *config)
 
 	printk("sirena lwm2m sample: registering with %s as %s\n", config->server_uri,
 	       config->endpoint_name);
+
+#if IS_ENABLED(CONFIG_SIRENA_LWM2M_SAMPLE_BOOTSTRAP)
+	{
+		struct sirena_lwm2m_bootstrap_result result;
+
+		rc = sirena_lwm2m_transport_start();
+		if (rc != 0) {
+			printk("sirena lwm2m sample: the transport failed: %d\n", rc);
+			sample_state_error(rc);
+			return rc;
+		}
+
+		rc = sirena_lwm2m_bootstrap(&result);
+		if (rc != 0) {
+			printk("sirena lwm2m sample: the bootstrap failed: %d\n", rc);
+			sample_state_error(rc);
+			return rc;
+		}
+
+		sample_state_bootstrap(result.security_instance, result.server_instance,
+		                       result.skipped);
+		printk("sirena lwm2m sample: bootstrapped security instance %u server instance %u "
+		       "skipped %u\n",
+		       result.security_instance, result.server_instance, (unsigned int)result.skipped);
+	}
+#endif
 
 	rc = sirena_lwm2m_transport_start();
 	if (rc != 0) {

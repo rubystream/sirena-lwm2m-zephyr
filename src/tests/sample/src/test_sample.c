@@ -6,6 +6,7 @@
 #include <zephyr/net/socket.h>
 #include <zephyr/sys/util.h>
 #include <sirena/lwm2m/codec.h>
+#include <sirena/lwm2m/codec.h>
 #include <sirena/lwm2m/objects.h>
 #include <sirena/lwm2m/firmware_update.h>
 #include "sample_flow.h"
@@ -29,6 +30,12 @@
 #define PEER_DEVICE_BATTERY_RESOURCE 9U
 #define PEER_DEVICE_REBOOT_RESOURCE 4U
 #define PEER_INSTANCE_ID 0U
+
+#if IS_ENABLED(CONFIG_SIRENA_LWM2M_SAMPLE_BOOTSTRAP)
+#define PEER_SERVER_INSTANCE_PATH "</1/1>"
+#else
+#define PEER_SERVER_INSTANCE_PATH "</1/0>"
+#endif
 
 #define SAMPLE_RUN_SECONDS 8U
 #define SAMPLE_TELEMETRY_INTERVAL_MS 500U
@@ -152,6 +159,75 @@ static int peer_delete(struct coap_resource *resource, struct coap_packet *reque
 
 COAP_SERVICE_DEFINE(peer_service, "127.0.0.1", &peer_port, 0);
 
+static void peer_step_response_handler(const struct coap_client_response_data *data,
+				       void *user_data);
+
+static int peer_request_quiet_at(const struct net_sockaddr *address, enum coap_method method,
+				 const char *path, uint16_t content_format, const void *payload,
+				 size_t payload_length, int observe,
+				 coap_client_response_cb_t callback, bool wait);
+
+static bool peer_bootstrap_received;
+static char peer_bootstrap_query[PEER_QUERY_MAX][PEER_QUERY_LEN];
+static uint8_t peer_bootstrap_query_count;
+static struct net_sockaddr_storage peer_bootstrap_client_address;
+static net_socklen_t peer_bootstrap_client_length;
+
+static int peer_bootstrap_post(struct coap_resource *resource, struct coap_packet *request,
+				struct net_sockaddr *addr, net_socklen_t addr_len)
+{
+	struct coap_option options[PEER_OPTION_MAX];
+	char payload[PEER_PAYLOAD_MAX];
+	int count;
+	int i;
+	int rc;
+
+	peer_bootstrap_received = true;
+	memcpy(&peer_bootstrap_client_address, addr, sizeof(peer_bootstrap_client_address));
+	peer_bootstrap_client_length = addr_len;
+
+	count = coap_find_options(request, COAP_OPTION_URI_QUERY, options, PEER_OPTION_MAX);
+	for (i = 0; i < count && i < (int)PEER_QUERY_MAX; ++i) {
+		size_t length = options[i].len;
+
+		if (length >= PEER_QUERY_LEN) {
+			length = PEER_QUERY_LEN - 1U;
+		}
+
+		memcpy(peer_bootstrap_query[peer_bootstrap_query_count], options[i].value, length);
+		peer_bootstrap_query[peer_bootstrap_query_count][length] = '\0';
+		peer_bootstrap_query_count++;
+	}
+
+	rc = peer_reply(resource, request, addr, addr_len, COAP_RESPONSE_CODE_CREATED, NULL);
+	if (rc != 0) {
+		return rc;
+	}
+
+	rc = snprintf(payload, sizeof(payload),
+		       "[{\"bn\":\"/0/1/\",\"n\":\"0\",\"v\":\"%s\"},"
+		       "{\"bn\":\"/0/1/\",\"n\":\"2\",\"v\":3},"
+		       "{\"bn\":\"/1/1/\",\"n\":\"0\",\"v\":1},"
+		       "{\"bn\":\"/1/1/\",\"n\":\"1\",\"v\":%u}]",
+		       server_uri, PEER_LIFETIME);
+	if (rc <= 0 || (size_t)rc >= sizeof(payload)) {
+		return -EINVAL;
+	}
+
+	(void)peer_request_quiet_at(net_sad(&peer_bootstrap_client_address), COAP_METHOD_PUT, "/0/1",
+				    SIRENA_LWM2M_CF_SENML_JSON, payload, (size_t)rc, -1,
+				    peer_step_response_handler, false);
+
+	return peer_request_quiet_at(net_sad(&peer_bootstrap_client_address), COAP_METHOD_POST, "/",
+				    0U, NULL, 0U, -1, peer_step_response_handler, false);
+}
+
+static const char *const peer_bootstrap_path[] = { "bs", NULL };
+COAP_RESOURCE_DEFINE(peer_bootstrap_resource, peer_service, {
+	.path = peer_bootstrap_path,
+	.post = peer_bootstrap_post,
+});
+
 static const char *const peer_register_path[] = { PEER_LOCATION, NULL };
 COAP_RESOURCE_DEFINE(peer_register_resource, peer_service, {
 	.path = peer_register_path,
@@ -206,8 +282,24 @@ static void peer_response_handler(const struct coap_client_response_data *data, 
 	k_sem_give(&peer_semaphore);
 }
 
-static int peer_request(enum coap_method method, const char *path, uint16_t content_format,
-			 const void *payload, size_t payload_length, int observe)
+static void peer_step_response_handler(const struct coap_client_response_data *data, void *user_data)
+{
+	(void)data;
+	(void)user_data;
+}
+
+static int peer_request_at(const struct net_sockaddr *address, enum coap_method method,
+			   const char *path, uint16_t content_format, const void *payload,
+			   size_t payload_length, int observe)
+{
+	return peer_request_quiet_at(address, method, path, content_format, payload, payload_length,
+				    observe, peer_response_handler, true);
+}
+
+static int peer_request_quiet_at(const struct net_sockaddr *address, enum coap_method method,
+				 const char *path, uint16_t content_format, const void *payload,
+				 size_t payload_length, int observe,
+				 coap_client_response_cb_t callback, bool wait)
 {
 	struct coap_client_request req = {0};
 	int rc;
@@ -217,7 +309,7 @@ static int peer_request(enum coap_method method, const char *path, uint16_t cont
 	req.fmt = (enum coap_content_format)content_format;
 	req.payload = payload;
 	req.len = payload_length;
-	req.cb = peer_response_handler;
+	req.cb = callback;
 	req.user_data = NULL;
 
 	if (strlen(path) >= sizeof(req.path)) {
@@ -233,9 +325,13 @@ static int peer_request(enum coap_method method, const char *path, uint16_t cont
 		req.num_options++;
 	}
 
-	rc = coap_client_req(&peer_client, peer_socket, net_sad(&peer_client_address), &req, NULL);
+	rc = coap_client_req(&peer_client, peer_socket, address, &req, NULL);
 	if (rc != 0) {
 		return rc;
+	}
+
+	if (!wait) {
+		return 0;
 	}
 
 	rc = k_sem_take(&peer_semaphore, K_SECONDS(15));
@@ -244,6 +340,13 @@ static int peer_request(enum coap_method method, const char *path, uint16_t cont
 	}
 
 	return 0;
+}
+
+static int peer_request(enum coap_method method, const char *path, uint16_t content_format,
+			 const void *payload, size_t payload_length, int observe)
+{
+	return peer_request_at(net_sad(&peer_client_address), method, path, content_format, payload,
+			       payload_length, observe);
 }
 
 static size_t peer_encode_integer(uint16_t object_id, uint16_t resource_id, int64_t value,
@@ -370,6 +473,8 @@ static void test_before(void *fixture)
 	peer_registration_query_count = 0U;
 	peer_registered = false;
 	peer_deregistered = false;
+	peer_bootstrap_received = false;
+	peer_bootstrap_query_count = 0U;
 	k_sem_reset(&peer_semaphore);
 	k_sem_reset(&peer_registration_semaphore);
 }
@@ -396,7 +501,7 @@ ZTEST(sirena_lwm2m_sample, test_the_sample_registers_publishes_telemetry_and_han
 	zassert_equal(rc, 0, "the peer received no registration");
 
 	zassert_true(peer_registered, "the peer received no registration");
-	zassert_not_null(strstr(peer_registration_payload, "</1/0>"),
+	zassert_not_null(strstr(peer_registration_payload, PEER_SERVER_INSTANCE_PATH),
 			 "the registration payload must carry the server object");
 	zassert_not_null(strstr(peer_registration_payload, "</3/0>"),
 			 "the registration payload must carry the device object");
@@ -568,3 +673,34 @@ ZTEST(sirena_lwm2m_sample, test_the_sample_registers_publishes_telemetry_and_han
 	zassert_true(state.registered, "the sample was not registered");
 	zassert_equal(state.last_error, 0, "the sample reported an error");
 }
+
+#if IS_ENABLED(CONFIG_SIRENA_LWM2M_SAMPLE_BOOTSTRAP)
+ZTEST(sirena_lwm2m_sample, test_the_sample_bootstraps_and_registers_with_the_account_it_received)
+{
+	struct sirena_lwm2m_sample_state state;
+	int rc;
+	int i;
+
+	k_thread_create(&sample_thread, sample_stack, SAMPLE_STACK_SIZE, sample_thread_entry, NULL,
+			NULL, NULL, 5, 0, K_NO_WAIT);
+
+	rc = k_sem_take(&peer_registration_semaphore, K_SECONDS(15));
+	zassert_equal(rc, 0, "the peer received no registration");
+
+	zassert_true(peer_bootstrap_received, "the peer received no bootstrap request");
+	zassert_not_null(strstr(peer_registration_payload, "</1/1>"),
+			 "the registration must carry the account the bootstrap produced");
+
+	for (i = 0; i < 100; i++) {
+		rc = sirena_lwm2m_sample_state_read(&state);
+		zassert_equal(rc, 0, "the state of the sample is not readable");
+		if (state.bootstrapped) {
+			break;
+		}
+		k_msleep(50);
+	}
+	zassert_true(state.bootstrapped, "the sample did not bootstrap");
+	zassert_equal(state.bootstrap_security_instance, 1U, "unexpected security instance");
+	zassert_equal(state.bootstrap_server_instance, 1U, "unexpected server instance");
+}
+#endif
