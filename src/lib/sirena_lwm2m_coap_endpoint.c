@@ -1,4 +1,5 @@
 #include "sirena_lwm2m_coap_endpoint.h"
+#include "sirena_lwm2m_link_format.h"
 #if IS_ENABLED(CONFIG_SIRENA_LWM2M_BOOTSTRAP)
 #include "sirena_lwm2m_bootstrap.h"
 #endif
@@ -488,7 +489,116 @@ static void endpoint_handle_request(struct coap_packet *packet, const struct net
     }
 #endif
 
+
     rc = sirena_lwm2m_coap_endpoint_parse_path(packet, path, ARRAY_SIZE(path), &path_count);
+
+#if IS_ENABLED(CONFIG_SIRENA_LWM2M_BOOTSTRAP)
+    if (sirena_lwm2m_bootstrap_session_active()) {
+        uint16_t step_content_format = coap_get_option_int(packet, COAP_OPTION_CONTENT_FORMAT);
+        uint16_t step_payload_length = 0U;
+        const uint8_t *step_payload = coap_packet_get_payload(packet, &step_payload_length);
+        if (coap_header_get_code(packet) == COAP_METHOD_GET && path_count == 0U) {
+            size_t length = sizeof(response_payload);
+
+            rc = sirena_lwm2m_link_format_objects(response_payload, sizeof(response_payload),
+                                                   &length, SIRENA_LWM2M_LINK_FORMAT_NO_EXCLUSION);
+            if (rc != 0) {
+                (void)endpoint_send_message(response_type, response_message_id, token_length, token,
+                                            COAP_RESPONSE_CODE_NOT_FOUND, false, 0U, -1, NULL, 0U,
+                                            peer, peer_length);
+                return;
+            }
+
+            (void)endpoint_send_message(response_type, response_message_id, token_length, token,
+                                        COAP_RESPONSE_CODE_CONTENT, true,
+                                        SIRENA_LWM2M_CF_LINK_FORMAT, -1, response_payload, length,
+                                        peer, peer_length);
+            return;
+        }
+
+        if (coap_header_get_code(packet) == COAP_METHOD_GET) {
+            struct sirena_lwm2m_protocol_request discover_request = {
+                .operation = SIRENA_LWM2M_OPERATION_DISCOVER,
+                .object_id = path[0],
+                .instance_id = path[1],
+                .resource_id = path[2],
+                .path_count = path_count,
+            };
+            struct sirena_lwm2m_protocol_response discover_response = {
+                .payload = response_payload,
+                .payload_capacity = sizeof(response_payload),
+            };
+
+            (void)sirena_lwm2m_protocol_execute(&discover_request, &discover_response);
+            code = endpoint_status_code(discover_response.status);
+
+            (void)endpoint_send_message(response_type, response_message_id, token_length, token,
+                                        code, discover_response.content_format != 0U,
+                                        discover_response.content_format, -1, response_payload,
+                                        discover_response.payload_length, peer, peer_length);
+            return;
+        }
+
+        if (path_count >= 1U && path_count <= SIRENA_LWM2M_COAP_PATH_SEGMENTS &&
+            coap_header_get_code(packet) == COAP_METHOD_DELETE) {
+            int rc = sirena_lwm2m_bootstrap_apply_delete(path[0], path_count >= 3U ? path[1] : 0U,
+                                                         path_count < 3U);
+
+            if (rc == 0) {
+                (void)endpoint_send_message(response_type, response_message_id, token_length, token,
+                                            COAP_RESPONSE_CODE_DELETED, false, 0U, -1, NULL, 0U,
+                                            peer, peer_length);
+                return;
+            }
+
+            switch (rc) {
+            case -ENOENT:
+                code = COAP_RESPONSE_CODE_NOT_FOUND;
+                break;
+            case -ENOTSUP:
+                code = COAP_RESPONSE_CODE_NOT_ALLOWED;
+                break;
+            case -EINVAL:
+                code = COAP_RESPONSE_CODE_BAD_REQUEST;
+                break;
+            case -ENOMEM:
+                code = COAP_RESPONSE_CODE_SERVICE_UNAVAILABLE;
+                break;
+            default:
+                code = COAP_RESPONSE_CODE_INTERNAL_ERROR;
+                break;
+            }
+
+            (void)endpoint_send_message(response_type, response_message_id, token_length, token,
+                                        code, false, 0U, -1, NULL, 0U, peer, peer_length);
+            return;
+        }
+
+        if (path_count >= 2U && path_count <= SIRENA_LWM2M_COAP_PATH_SEGMENTS &&
+            (path[0] == SIRENA_LWM2M_SECURITY_OBJECT_ID ||
+             path[0] == SIRENA_LWM2M_SERVER_OBJECT_ID) &&
+            coap_header_get_code(packet) == COAP_METHOD_PUT) {
+            size_t skipped = 0U;
+            bool has_resource = path_count >= 3U;
+            uint16_t format = content_format >= 0 ? (uint16_t)content_format : 0U;
+            int rc = sirena_lwm2m_bootstrap_apply_write(path[0], path[1], path[2], has_resource,
+                                                         step_content_format >= 0 ? (uint16_t)step_content_format : 0U,
+                                                     step_payload, step_payload_length, &skipped);
+
+            if (rc == 0) {
+                (void)endpoint_send_message(response_type, response_message_id, token_length, token,
+                                            COAP_RESPONSE_CODE_CHANGED, false, 0U, -1, NULL, 0U, peer,
+                                            peer_length);
+                return;
+            }
+
+            (void)endpoint_send_message(response_type, response_message_id, token_length, token,
+                                        COAP_RESPONSE_CODE_BAD_REQUEST, false, 0U, -1, NULL, 0U, peer,
+                                        peer_length);
+            return;
+        }
+    }
+#endif
     if (rc != 0 || path_count == 0U || path_count > SIRENA_LWM2M_COAP_PATH_SEGMENTS) {
         (void)endpoint_send_message(response_type, response_message_id, token_length, token,
                                     COAP_RESPONSE_CODE_NOT_FOUND, false, 0U, -1, NULL, 0U, peer,
@@ -510,49 +620,6 @@ static void endpoint_handle_request(struct coap_packet *packet, const struct net
     content_format = coap_get_option_int(packet, COAP_OPTION_CONTENT_FORMAT);
     payload = coap_packet_get_payload(packet, &payload_length);
 
-#if IS_ENABLED(CONFIG_SIRENA_LWM2M_BOOTSTRAP)
-    if (sirena_lwm2m_bootstrap_session_active()) {
-        if (path_count >= 1U && path_count <= SIRENA_LWM2M_COAP_PATH_SEGMENTS &&
-            coap_header_get_code(packet) == COAP_METHOD_DELETE) {
-            int rc = sirena_lwm2m_bootstrap_apply_delete(path[0], path_count >= 3U ? path[1] : 0U,
-                                                         path_count < 3U);
-
-            if (rc == 0) {
-                (void)endpoint_send_message(response_type, response_message_id, token_length, token,
-                                            COAP_RESPONSE_CODE_DELETED, false, 0U, -1, NULL, 0U,
-                                            peer, peer_length);
-                return;
-            }
-
-            (void)endpoint_send_message(response_type, response_message_id, token_length, token,
-                                        COAP_RESPONSE_CODE_NOT_FOUND, false, 0U, -1, NULL, 0U, peer,
-                                        peer_length);
-            return;
-        }
-
-        if (coap_header_get_code(packet) == COAP_METHOD_PUT && path_count >= 2U &&
-            (path[0] == SIRENA_LWM2M_SECURITY_OBJECT_ID ||
-             path[0] == SIRENA_LWM2M_SERVER_OBJECT_ID)) {
-            size_t skipped = 0U;
-            bool has_resource = path_count >= 3U;
-            uint16_t format = content_format >= 0 ? (uint16_t)content_format : 0U;
-            int rc = sirena_lwm2m_bootstrap_apply_write(path[0], path[1], path[2], has_resource,
-                                                         format, payload, payload_length, &skipped);
-
-            if (rc == 0) {
-                (void)endpoint_send_message(response_type, response_message_id, token_length, token,
-                                            COAP_RESPONSE_CODE_CHANGED, false, 0U, -1, NULL, 0U, peer,
-                                            peer_length);
-                return;
-            }
-
-            (void)endpoint_send_message(response_type, response_message_id, token_length, token,
-                                        COAP_RESPONSE_CODE_BAD_REQUEST, false, 0U, -1, NULL, 0U, peer,
-                                        peer_length);
-            return;
-        }
-    }
-#endif
 
     if (path_count != SIRENA_LWM2M_COAP_PATH_SEGMENTS) {
         bool allowed = false;

@@ -3083,6 +3083,13 @@ ZTEST(sirena_lwm2m_protocol, test_bootstrap_answers_every_step_of_the_sequence)
 	zassert_equal(peer_capture.content_format, COAP_CONTENT_FORMAT_APP_LINK_FORMAT,
 		      "unexpected discover content format");
 
+	rc = peer_request_at(net_sad(&peer_bootstrap_client_address), COAP_METHOD_GET, "/", 0U, NULL,
+			     0U, accepted, 1U, -1, NULL);
+	zassert_equal(rc, 0, "the bootstrap discover failed: %d", rc);
+	zassert_equal(peer_capture.code, COAP_RESPONSE_CODE_CONTENT,
+		      "unexpected bootstrap discover answer: %d", peer_capture.code);
+	zassert_true(peer_capture.payload_length > 0U, "the discover carries no payload");
+
 	rc = peer_request_at(net_sad(&peer_bootstrap_client_address), COAP_METHOD_GET, "/9/9", 0U, NULL,
 			     0U, accepted, 1U, -1, NULL);
 	zassert_equal(rc, 0, "the unknown discover failed: %d", rc);
