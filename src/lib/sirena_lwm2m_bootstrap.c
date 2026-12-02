@@ -76,6 +76,11 @@ int sirena_lwm2m_bootstrap_apply_delete(uint16_t object_id, uint16_t instance_id
     return sirena_lwm2m_bootstrap_delete(object_id, instance_id);
 }
 
+static bool bootstrap_retryable(int rc)
+{
+    return rc == -ETIMEDOUT || rc == -EIO || rc == -ECONNRESET;
+}
+
 static int find_bootstrap_account(uint16_t *security_instance)
 {
     size_t i;
@@ -159,6 +164,7 @@ int sirena_lwm2m_bootstrap_session(struct sirena_lwm2m_bootstrap_result *result)
     char server_uri[CONFIG_SIRENA_LWM2M_SERVER_URI_MAX + 1U];
     struct net_sockaddr_storage storage;
     size_t uri_length = sizeof(server_uri);
+    uint32_t attempt = 0U;
     int written;
     int rc;
 
@@ -215,22 +221,33 @@ int sirena_lwm2m_bootstrap_session(struct sirena_lwm2m_bootstrap_result *result)
     }
 
     bootstrap_session_active = true;
-    bootstrap_step_applied = false;
-    bootstrap_finished = false;
-    bootstrap_step_error = 0;
-    bootstrap_skipped = 0U;
 
-    rc = bootstrap_exchange(&storage, path, scheme, bootstrap_security);
+    for (attempt = 0U; attempt < CONFIG_SIRENA_LWM2M_BOOTSTRAP_RETRY_COUNT; ++attempt) {
+        if (attempt > 0U) {
+            k_msleep(CONFIG_SIRENA_LWM2M_BOOTSTRAP_RETRY_INTERVAL_MS);
+        }
+
+        bootstrap_step_applied = false;
+        bootstrap_finished = false;
+        bootstrap_step_error = 0;
+        bootstrap_skipped = 0U;
+
+        rc = bootstrap_exchange(&storage, path, scheme, bootstrap_security);
+
+        if (rc == 0 && bootstrap_step_error != 0) {
+            rc = bootstrap_step_error;
+        }
+
+        if (rc == 0 && !bootstrap_finished) {
+            rc = -EPROTO;
+        }
+
+        if (rc == 0 || !bootstrap_retryable(rc)) {
+            break;
+        }
+    }
 
     bootstrap_session_active = false;
-
-    if (rc == 0 && bootstrap_step_error != 0) {
-        rc = bootstrap_step_error;
-    }
-
-    if (rc == 0 && !bootstrap_finished) {
-        rc = -EPROTO;
-    }
 
     if (rc != 0) {
         goto out;

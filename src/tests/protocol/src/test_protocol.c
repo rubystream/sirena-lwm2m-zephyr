@@ -154,6 +154,11 @@ static struct net_sockaddr_storage peer_bootstrap_client_address;
 static net_socklen_t peer_bootstrap_client_address_length;
 static K_SEM_DEFINE(peer_bootstrap_semaphore, 0, 4);
 
+static bool peer_bootstrap_silent;
+static size_t peer_bootstrap_count;
+static uint8_t peer_bootstrap_token[COAP_TOKEN_MAX_LEN];
+static uint8_t peer_bootstrap_token_length;
+
 static int peer_bootstrap_post(struct coap_resource *resource, struct coap_packet *request,
                                 struct net_sockaddr *addr, net_socklen_t addr_len)
 {
@@ -179,6 +184,22 @@ static int peer_bootstrap_post(struct coap_resource *resource, struct coap_packe
         }
 
         length += (size_t)written;
+    }
+
+    {
+        uint8_t token[COAP_TOKEN_MAX_LEN];
+        uint8_t token_length = coap_header_get_token(request, token);
+
+        if (token_length != peer_bootstrap_token_length ||
+            memcmp(token, peer_bootstrap_token, token_length) != 0) {
+            peer_bootstrap_count++;
+            memcpy(peer_bootstrap_token, token, token_length);
+            peer_bootstrap_token_length = token_length;
+        }
+    }
+
+    if (peer_bootstrap_silent) {
+        return 0;
     }
 
     rc = peer_reply(resource, request, addr, addr_len, COAP_RESPONSE_CODE_CREATED, NULL);
@@ -2931,6 +2952,64 @@ ZTEST(sirena_lwm2m_protocol, test_server_initiated_bootstrap_is_refused)
 }
 #endif
 
+#if IS_ENABLED(CONFIG_SIRENA_LWM2M_TEST_BOOTSTRAP_RETRY)
+ZTEST(sirena_lwm2m_protocol, test_bootstrap_retries_a_failed_attempt)
+{
+	struct sirena_lwm2m_provisioning provisioning = {
+		.server_uri = server_uri,
+		.security_mode = SIRENA_LWM2M_SECURITY_MODE_NOSEC,
+		.short_server_id = 1U,
+		.lifetime = PEER_LIFETIME,
+		.binding = "U",
+	};
+	struct sirena_lwm2m_bootstrap_result result;
+	int rc;
+
+	rc = sirena_lwm2m_provision_instance(&provisioning, 0U, true);
+	zassert_equal(rc, 0, "the bootstrap account provisioning failed: %d", rc);
+
+	rc = sirena_lwm2m_coap_set_endpoint_name(PEER_ENDPOINT_NAME);
+	zassert_equal(rc, 0, "endpoint name rejected: %d", rc);
+
+	peer_bootstrap_silent = true;
+	peer_bootstrap_count = 0U;
+	peer_bootstrap_token_length = 0U;
+
+	rc = sirena_lwm2m_bootstrap(&result);
+	zassert_equal(rc, -ETIMEDOUT, "the exhausted retries must be reported");
+	zassert_true(peer_bootstrap_count >= CONFIG_SIRENA_LWM2M_BOOTSTRAP_RETRY_COUNT,
+		     "the client did not retry the failed attempt");
+	zassert_true(peer_bootstrap_count <= CONFIG_SIRENA_LWM2M_BOOTSTRAP_RETRY_COUNT + 1U,
+		     "the client retried more often than the bound allows");
+
+	peer_bootstrap_silent = false;
+}
+#endif
+
+#if IS_ENABLED(CONFIG_SIRENA_LWM2M_BOOTSTRAP)
+ZTEST(sirena_lwm2m_protocol, test_a_restored_account_registers_without_a_bootstrap)
+{
+	struct sirena_lwm2m_provisioning provisioning = {
+		.server_uri = server_uri,
+		.security_mode = SIRENA_LWM2M_SECURITY_MODE_NOSEC,
+		.short_server_id = 7U,
+		.lifetime = PEER_LIFETIME,
+		.binding = "U",
+	};
+	int rc;
+
+	rc = sirena_lwm2m_provision_instance(&provisioning, 1U, false);
+	zassert_equal(rc, 0, "the restored account provisioning failed: %d", rc);
+
+	rc = peer_register();
+	zassert_equal(rc, 0, "registration failed: %d", rc);
+
+	zassert_not_null(strstr(peer_register_payload, "</1/1>"),
+			 "the registration does not carry the restored account: %s",
+			 peer_register_payload);
+}
+#endif
+
 #if IS_ENABLED(CONFIG_SIRENA_LWM2M_BOOTSTRAP)
 static struct sirena_lwm2m_bootstrap_result bootstrap_result;
 static struct sirena_lwm2m_bootstrap_result second_result;
@@ -2967,6 +3046,9 @@ ZTEST(sirena_lwm2m_protocol, test_bootstrap_receives_an_account_and_registers_wi
 	zassert_equal(rc, 0, "endpoint name rejected: %d", rc);
 
 	peer_bootstrap_received = false;
+	peer_bootstrap_silent = false;
+	peer_bootstrap_count = 0U;
+	peer_bootstrap_token_length = 0U;
 	peer_bootstrap_query[0] = '\0';
 	peer_register_payload_length = 0U;
 	k_sem_reset(&peer_bootstrap_semaphore);
