@@ -19,6 +19,7 @@
 #include <zephyr/sys/util.h>
 #include <mbedtls/ssl_ciphersuites.h>
 #include <errno.h>
+#include <stdio.h>
 #include <string.h>
 
 #define SIRENA_LWM2M_SECURITY_OBJECT_ID 0U
@@ -398,6 +399,8 @@ int sirena_lwm2m_dtls_bootstrap(const struct net_sockaddr_storage *address, cons
 {
     int64_t deadline;
     int rc;
+
+    dtls_session_close();
 
     rc = dtls_session_open_instance(security_instance, address);
     if (rc != 0) {

@@ -1281,7 +1281,7 @@ ZTEST(sirena_lwm2m_dtls, test_bootstrap_refuses_the_unsupported_security_modes)
 	zassert_false(dtls_request.received, "no request must reach the server");
 }
 
-ZTEST(sirena_lwm2m_dtls, test_bootstrap_survives_the_deletion_of_the_bootstrap_account)
+ZTEST(sirena_lwm2m_dtls, test_bootstrap_survives_the_loss_of_the_bootstrap_credentials)
 {
 	struct sirena_lwm2m_provisioning provisioning = {
 		.server_uri = dtls_uri,
@@ -1318,8 +1318,14 @@ ZTEST(sirena_lwm2m_dtls, test_bootstrap_survives_the_deletion_of_the_bootstrap_a
 
 	zassert_true(dtls_peer_wait_for_path("/bs", 10000), "the peer received no bootstrap request");
 
-	rc = dtls_peer_send_delete("/0/0");
-	zassert_equal(rc, 0, "the bootstrap delete failed: %d", rc);
+	rc = sirena_lwm2m_set_string(SECURITY_OBJECT_ID, 0U, 0U, "");
+	zassert_equal(rc, 0, "the uri of the bootstrap account was not cleared");
+
+	rc = sirena_lwm2m_set_opaque(SECURITY_OBJECT_ID, 0U, 3U, NULL, 0U);
+	zassert_equal(rc, 0, "the identity of the bootstrap account was not cleared");
+
+	rc = sirena_lwm2m_set_opaque(SECURITY_OBJECT_ID, 0U, 5U, NULL, 0U);
+	zassert_equal(rc, 0, "the secret key of the bootstrap account was not cleared");
 
 	rc = dtls_peer_send_write("/0/1", SIRENA_LWM2M_CF_SENML_JSON, payload, (size_t)written);
 	zassert_equal(rc, 0, "the bootstrap write failed: %d", rc);

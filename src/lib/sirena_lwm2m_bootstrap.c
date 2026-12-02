@@ -9,6 +9,7 @@
 #include <zephyr/net/net_ip.h>
 #include <zephyr/sys/util.h>
 #include <errno.h>
+#include <stdio.h>
 #include <string.h>
 
 #define SIRENA_LWM2M_SECURITY_OBJECT_ID 0U
@@ -208,7 +209,6 @@ int sirena_lwm2m_bootstrap_session(struct sirena_lwm2m_bootstrap_result *result)
     }
 
     if (rc != 0) {
-        (void)sirena_lwm2m_objects_set_active_account(previous_security, previous_server);
         goto out;
     }
 
@@ -225,6 +225,11 @@ int sirena_lwm2m_bootstrap_session(struct sirena_lwm2m_bootstrap_result *result)
 
 out:
     bootstrap_session_active = false;
+
+    if (rc != 0) {
+        (void)sirena_lwm2m_objects_set_active_account(previous_security, previous_server);
+    }
+
     bootstrap_release();
 
     return rc;
