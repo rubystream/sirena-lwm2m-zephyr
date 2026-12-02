@@ -221,7 +221,6 @@ int sirena_lwm2m_bootstrap_session(struct sirena_lwm2m_bootstrap_result *result)
     }
 
     bootstrap_session_active = true;
-    bootstrap_skipped = 0U;
 
     for (attempt = 0U; attempt < CONFIG_SIRENA_LWM2M_BOOTSTRAP_RETRY_COUNT; ++attempt) {
         if (attempt > 0U) {
@@ -231,6 +230,7 @@ int sirena_lwm2m_bootstrap_session(struct sirena_lwm2m_bootstrap_result *result)
         bootstrap_step_applied = false;
         bootstrap_finished = false;
         bootstrap_step_error = 0;
+        bootstrap_skipped = 0U;
 
         rc = bootstrap_exchange(&storage, path, scheme, bootstrap_security);
 

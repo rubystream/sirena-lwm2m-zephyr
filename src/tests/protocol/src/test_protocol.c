@@ -2972,6 +2972,8 @@ ZTEST(sirena_lwm2m_protocol, test_bootstrap_retries_a_failed_attempt)
 	zassert_equal(rc, 0, "endpoint name rejected: %d", rc);
 
 	peer_bootstrap_silent = true;
+	peer_bootstrap_count = 0U;
+	peer_bootstrap_token_length = 0U;
 
 	rc = sirena_lwm2m_bootstrap(&result);
 	zassert_equal(rc, -ETIMEDOUT, "the exhausted retries must be reported");
