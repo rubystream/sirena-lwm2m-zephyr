@@ -196,12 +196,27 @@ int sirena_lwm2m_coap_set_endpoint_name(const char *name)
 }
 
 #if IS_ENABLED(CONFIG_SIRENA_LWM2M_BOOTSTRAP)
-int sirena_lwm2m_coap_bootstrap(const struct net_sockaddr_storage *address, const char *path)
+int sirena_lwm2m_coap_bootstrap(const struct net_sockaddr_storage *address, const char *path,
+                                uint16_t security_instance)
 {
     int64_t deadline;
+    int64_t mode;
     int rc;
 
     if (!transport_started) {
+        rc = sirena_lwm2m_coap_start_engine();
+        if (rc != 0) {
+            return rc;
+        }
+    }
+
+    rc = sirena_lwm2m_get_integer(SIRENA_LWM2M_SECURITY_OBJECT_ID, security_instance,
+                                  SIRENA_LWM2M_SECURITY_MODE_RESOURCE, &mode);
+    if (rc != 0) {
+        return rc;
+    }
+
+    if (mode != SIRENA_LWM2M_SECURITY_MODE_NOSEC) {
         return -ENOTSUP;
     }
 
