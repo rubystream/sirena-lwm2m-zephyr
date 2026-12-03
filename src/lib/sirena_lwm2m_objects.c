@@ -158,6 +158,24 @@ static struct sirena_lwm2m_resource_entry security_resources[] = {
 
 static struct sirena_lwm2m_resource_entry security_instance_resources[CONFIG_SIRENA_LWM2M_SECURITY_INSTANCES][ARRAY_SIZE(security_resources)];
 
+static struct sirena_lwm2m_resource_entry *security_instance_resource(uint16_t instance_id,
+                                                                     uint16_t resource_id)
+{
+    size_t i;
+
+    if (instance_id >= CONFIG_SIRENA_LWM2M_SECURITY_INSTANCES) {
+        return NULL;
+    }
+
+    for (i = 0U; i < ARRAY_SIZE(security_instance_resources[instance_id]); ++i) {
+        if (security_instance_resources[instance_id][i].id == resource_id) {
+            return &security_instance_resources[instance_id][i];
+        }
+    }
+
+    return NULL;
+}
+
 static struct sirena_lwm2m_resource_entry server_resources[] = {
     { .id = 0U, .operations = SIRENA_LWM2M_OP_READ, .type = SIRENA_LWM2M_VALUE_INTEGER,
       .kind = SIRENA_LWM2M_RESOURCE_VALUE },
@@ -1089,11 +1107,12 @@ int sirena_lwm2m_erase_account(uint16_t security_instance)
         }
     }
 
-    for (i = 0U; i < ARRAY_SIZE(security_instance_resources[security_instance]); ++i) {
-        if (security_instance_resources[security_instance][i].id ==
-            SIRENA_LWM2M_SECURITY_BOOTSTRAP_RESOURCE) {
-            security_instance_resources[security_instance][i].boolean = false;
-            break;
+    {
+        struct sirena_lwm2m_resource_entry *entry =
+            security_instance_resource(security_instance, SIRENA_LWM2M_SECURITY_BOOTSTRAP_RESOURCE);
+
+        if (entry != NULL) {
+            entry->boolean = false;
         }
     }
 
@@ -1143,11 +1162,11 @@ int sirena_lwm2m_provision_instance(const struct sirena_lwm2m_provisioning *prov
     }
 
     {
-        size_t i;
-        for (i = 0U; i < ARRAY_SIZE(security_instance_resources[instance_id]); ++i) {
-            if (security_instance_resources[instance_id][i].id == 1U) {
-                security_instance_resources[instance_id][i].boolean = bootstrap;
-            }
+        struct sirena_lwm2m_resource_entry *entry =
+            security_instance_resource(instance_id, SIRENA_LWM2M_SECURITY_BOOTSTRAP_RESOURCE);
+
+        if (entry != NULL) {
+            entry->boolean = bootstrap;
         }
     }
 
@@ -1226,18 +1245,11 @@ int sirena_lwm2m_provision(const struct sirena_lwm2m_provisioning *provisioning)
 
 static void security_account_clear_bootstrap(uint16_t instance_id)
 {
-    size_t i;
+    struct sirena_lwm2m_resource_entry *entry =
+        security_instance_resource(instance_id, SIRENA_LWM2M_SECURITY_BOOTSTRAP_RESOURCE);
 
-    if (instance_id >= CONFIG_SIRENA_LWM2M_SECURITY_INSTANCES) {
-        return;
-    }
-
-    for (i = 0U; i < ARRAY_SIZE(security_instance_resources[instance_id]); ++i) {
-        if (security_instance_resources[instance_id][i].id ==
-            SIRENA_LWM2M_SECURITY_BOOTSTRAP_RESOURCE) {
-            security_instance_resources[instance_id][i].boolean = false;
-            return;
-        }
+    if (entry != NULL) {
+        entry->boolean = false;
     }
 }
 
@@ -1373,24 +1385,18 @@ int sirena_lwm2m_bootstrap_write(const struct sirena_lwm2m_bootstrap_record *rec
 static bool security_instance_is_bootstrap_account(uint16_t instance_id)
 {
     struct sirena_lwm2m_instance *instance = NULL;
-    size_t i;
-
-    if (instance_id >= CONFIG_SIRENA_LWM2M_SECURITY_INSTANCES) {
-        return false;
-    }
+    struct sirena_lwm2m_resource_entry *entry;
 
     if (sirena_lwm2m_find_instance(SIRENA_LWM2M_SECURITY_OBJECT_ID, instance_id, &instance) != 0) {
         return false;
     }
 
-    for (i = 0U; i < ARRAY_SIZE(security_instance_resources[instance_id]); ++i) {
-        if (security_instance_resources[instance_id][i].id ==
-            SIRENA_LWM2M_SECURITY_BOOTSTRAP_RESOURCE) {
-            return security_instance_resources[instance_id][i].boolean;
-        }
+    entry = security_instance_resource(instance_id, SIRENA_LWM2M_SECURITY_BOOTSTRAP_RESOURCE);
+    if (entry == NULL) {
+        return false;
     }
 
-    return false;
+    return entry->boolean;
 }
 
 int sirena_lwm2m_bootstrap_delete(uint16_t object_id, uint16_t instance_id)
