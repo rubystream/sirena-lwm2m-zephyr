@@ -70,6 +70,7 @@ menu "Sirena LwM2M"
 config SIRENA_LWM2M
 	bool "Enable Sirena LwM2M client core"
 	default y
+	select BASE64
 
 if SIRENA_LWM2M
 

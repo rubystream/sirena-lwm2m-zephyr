@@ -1,5 +1,6 @@
 #include <sirena/lwm2m/codec.h>
 #include <zephyr/kernel.h>
+#include <zephyr/sys/base64.h>
 #include <zephyr/sys/util.h>
 #include <string.h>
 #include <errno.h>
@@ -2242,86 +2243,59 @@ static int senml_json_skip_value(const char *buf, size_t len, size_t *pos)
     return 0;
 }
 
-static int senml_base64_digit(char c)
-{
-    if (c >= 'A' && c <= 'Z') {
-        return c - 'A';
-    }
-    if (c >= 'a' && c <= 'z') {
-        return c - 'a' + 26;
-    }
-    if (c >= '0' && c <= '9') {
-        return c - '0' + 52;
-    }
-    if (c == '+') {
-        return 62;
-    }
-    if (c == '/') {
-        return 63;
-    }
-
-    return -1;
-}
-
 static int senml_json_read_base64(const char *buf, size_t len, size_t *pos, char *out,
                                   size_t out_size, size_t *out_length)
 {
-    uint32_t accumulator = 0U;
-    unsigned bits = 0U;
-    size_t produced = 0U;
-    bool padded = false;
+    size_t start;
+    size_t decoded = 0U;
+    int rc;
 
     if (*pos >= len || buf[*pos] != '"') {
         return -EINVAL;
     }
 
     (*pos)++;
+    start = *pos;
 
-    for (;;) {
-        char c;
-        int digit;
-
-        if (*pos >= len) {
-            return -EINVAL;
-        }
-
-        c = buf[*pos];
+    while (*pos < len && buf[*pos] != '"') {
         (*pos)++;
-
-        if (c == '"') {
-            break;
-        }
-        if (c == '=') {
-            padded = true;
-            continue;
-        }
-        if (c == ' ' || c == '\t' || c == '\n' || c == '\r') {
-            continue;
-        }
-        if (padded) {
-            return -EINVAL;
-        }
-
-        digit = senml_base64_digit(c);
-        if (digit < 0) {
-            return -EINVAL;
-        }
-
-        accumulator = ((accumulator << 6) | (uint32_t)digit) & 0xFFFFFFU;
-        bits += 6U;
-
-        if (bits >= 8U) {
-            bits -= 8U;
-
-            if (produced >= out_size) {
-                return -ENOSPC;
-            }
-
-            out[produced++] = (char)((accumulator >> bits) & 0xFFU);
-        }
     }
 
-    *out_length = produced;
+    if (*pos >= len) {
+        return -EINVAL;
+    }
+
+    (*pos)++;
+
+    rc = base64_decode((uint8_t *)out, out_size, &decoded, (const uint8_t *)(buf + start),
+                       *pos - 1U - start);
+    if (rc != 0) {
+        return rc;
+    }
+
+    *out_length = decoded;
+
+    return 0;
+}
+
+static int senml_json_read_text_value(const char *buf, size_t len, size_t *pos, char *value,
+                                      size_t *value_length, bool *value_invalid)
+{
+    int written = senml_json_read_string(buf, len, pos, value, SIRENA_LWM2M_COMPOSITE_VALUE_MAX);
+
+    if (written == -ENOSPC) {
+        *value_invalid = true;
+        *value_length = 0U;
+        value[0] = '\0';
+
+        return 0;
+    }
+
+    if (written < 0) {
+        return written;
+    }
+
+    *value_length = (size_t)written;
 
     return 0;
 }
@@ -2399,17 +2373,17 @@ static int senml_json_record(const char *buf, size_t len, size_t *pos, const cha
             has_name = true;
         } else if (strcmp(key, "v") == 0) {
             if (buf[*pos] == '"') {
-                int written = senml_json_read_string(buf, len, pos, value,
-                                                     SIRENA_LWM2M_COMPOSITE_VALUE_MAX);
+                bool invalid = false;
+                int rc = senml_json_read_text_value(buf, len, pos, value, &value_length,
+                                                    &invalid);
 
-                if (written == -ENOSPC) {
+                if (rc != 0) {
+                    return rc;
+                }
+
+                if (invalid) {
                     value_invalid = true;
-                    value_length = 0U;
-                    value[0] = '\0';
-                } else if (written < 0) {
-                    return written;
                 } else {
-                    value_length = (size_t)written;
                     value_is_string = true;
                 }
             } else {
@@ -2441,17 +2415,16 @@ static int senml_json_record(const char *buf, size_t len, size_t *pos, const cha
 
             has_value = true;
         } else if (strcmp(key, "vs") == 0) {
-            int written = senml_json_read_string(buf, len, pos, value,
-                                                SIRENA_LWM2M_COMPOSITE_VALUE_MAX);
+            bool invalid = false;
+            int rc = senml_json_read_text_value(buf, len, pos, value, &value_length, &invalid);
 
-            if (written == -ENOSPC) {
+            if (rc != 0) {
+                return rc;
+            }
+
+            if (invalid) {
                 value_invalid = true;
-                value_length = 0U;
-                value[0] = '\0';
-            } else if (written < 0) {
-                return written;
             } else {
-                value_length = (size_t)written;
                 value_is_string = true;
             }
 
@@ -2476,7 +2449,7 @@ static int senml_json_record(const char *buf, size_t len, size_t *pos, const cha
             int rc = senml_json_read_base64(buf, len, pos, value,
                                             SIRENA_LWM2M_COMPOSITE_VALUE_MAX, &decoded);
 
-            if (rc == -ENOSPC) {
+            if (rc == -ENOMEM || rc == -ENOSPC) {
                 value_invalid = true;
                 value_length = 0U;
                 value[0] = '\0';
