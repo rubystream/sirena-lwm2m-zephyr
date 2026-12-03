@@ -5,8 +5,10 @@ import sys
 import time
 
 from servers.base import HarnessError
+from servers.bootstrap import BOOTSTRAP_COAP_PORT, BootstrapServer
 from servers.leshan import LeshanServer
 from servers.sirena import SirenaServer
+from servers.wire import BootstrapWire
 
 BUILD_ROOT = "/opt/conformance-build"
 WEST_DIR = "/opt/zephyr-workspace"
@@ -27,6 +29,12 @@ FIRMWARE_UPDATE_RESOURCE_ID = 2
 FIRMWARE_STATE_RESOURCE_ID = 3
 FIRMWARE_RESULT_RESOURCE_ID = 5
 CONFIG_PREFIXES = ("CONFIG_SIRENA_LWM2M_CONFORMANCE_", "CONFIG_SIRENA_LWM2M_LWM2M_VERSION")
+PROFILE_SECURITY_URI = "0"
+PROFILE_SECURITY_BOOTSTRAP = "1"
+PROFILE_SECURITY_MODE = "2"
+PROFILE_SERVER_SHORT_ID = "0"
+PROFILE_SERVER_LIFETIME = "1"
+PROFILE_SERVER_BINDING = "7"
 
 TIERS = {
     "leshan": {
@@ -40,6 +48,7 @@ TIERS = {
         "extra_conf": SOURCE_DIR + "/prj-sirena.conf",
         "version": "1.2",
         "firmware": True,
+        "bootstrap": True,
     },
 }
 
@@ -124,14 +133,16 @@ def tap_present():
     return result.returncode == 0
 
 
-def configure_tap(address):
+def wait_for_tap():
     deadline = time.time() + 120
     while time.time() < deadline:
         if tap_present():
-            break
+            return
         time.sleep(0.05)
-    else:
-        raise HarnessError("the TAP device " + TAP_DEVICE + " did not appear")
+    raise HarnessError("the TAP device " + TAP_DEVICE + " did not appear")
+
+
+def configure_tap(address):
     subprocess.run(["ip", "address", "replace", address, "dev", TAP_DEVICE], check=True)
     subprocess.run(["ip", "link", "set", TAP_DEVICE, "up"], check=True)
     report("the TAP device " + TAP_DEVICE + " carries " + address)
@@ -169,6 +180,24 @@ def check_registration(registration, endpoint, lifetime, version, binding, firmw
            "and the object links")
 
 
+def check_profile(stored, expected):
+    if stored != expected:
+        raise HarnessError("the bootstrap server carries the profile " + repr(stored) +
+                           " instead of " + repr(expected))
+
+
+def check_profile_registration(registration, profile):
+    server = profile["serverInstances"][0]
+    checks = [
+        ("the lifetime", registration.get("lifetime"), server.get(PROFILE_SERVER_LIFETIME)),
+        ("the binding mode", registration.get("binding"), server.get(PROFILE_SERVER_BINDING)),
+    ]
+    for name, value, expected in checks:
+        if str(value) != str(expected):
+            raise HarnessError("the registration carries " + name + " " + repr(value) +
+                               " instead of " + repr(expected))
+
+
 def check_value(name, value, expected, expected_type):
     if str(value.value) != str(expected):
         raise HarnessError(name + " carries the value " + repr(value.value) + " instead of " +
@@ -204,8 +233,10 @@ def print_client_log():
 def run_tier(name):
     tier = TIERS[name]
     server = tier["server"]()
+    bootstrap = BootstrapServer() if tier.get("bootstrap") else None
     build_dir = BUILD_ROOT + "/" + name
     process = None
+    wire = None
     try:
         server.wait_until_ready()
         report("the " + server.name + " server is ready")
@@ -230,11 +261,50 @@ def run_tier(name):
             str(UTC_OFFSET_RESOURCE_ID)
         reboot_path = "/" + str(DEVICE_OBJECT_ID) + "/" + str(INSTANCE_ID) + "/" + \
             str(REBOOT_RESOURCE_ID)
+        profile = None
+        bootstrap_tier = bool(tier.get("bootstrap"))
+        expected_lifetime = lifetime
+        if bootstrap_tier:
+            bootstrap.wait_until_ready()
+            report("the bootstrap server is ready")
+            bootstrap_uri = config_string(config,
+                                          "CONFIG_SIRENA_LWM2M_CONFORMANCE_BOOTSTRAP_URI")
+            if not bootstrap_uri.endswith(":" + str(BOOTSTRAP_COAP_PORT)):
+                raise HarnessError("the client bootstraps with " + bootstrap_uri +
+                                   " instead of the port " + str(BOOTSTRAP_COAP_PORT))
+            expected_lifetime = lifetime + 1
+            profile = {
+                "deleteTargets": ["/0", "/1"],
+                "securityInstances": [{PROFILE_SECURITY_URI: server_uri,
+                                        PROFILE_SECURITY_BOOTSTRAP: False,
+                                        PROFILE_SECURITY_MODE: 3}],
+                "serverInstances": [{PROFILE_SERVER_SHORT_ID: 1,
+                                     PROFILE_SERVER_LIFETIME: expected_lifetime,
+                                     PROFILE_SERVER_BINDING: binding}],
+            }
+            bootstrap.put_profile(endpoint, profile)
+            report("the bootstrap server carries the profile of the endpoint " + endpoint)
         process = start_client(build_dir)
+        wait_for_tap()
+        if bootstrap_tier:
+            wire = BootstrapWire(TAP_DEVICE, BOOTSTRAP_COAP_PORT)
+            wire.start()
         configure_tap(tap_address)
+
         registration = server.wait_for_registration(endpoint, 120)
         report("the " + server.name + " server registered the endpoint " + endpoint)
-        check_registration(registration, endpoint, lifetime, tier["version"], binding,
+
+        if bootstrap_tier:
+            wire.check_steps(["delete", "put", "get", "post"])
+            report("the bootstrap server sent the delete, the write, the discover and the "
+                   "finish to the client")
+            check_profile(bootstrap.get_profile(endpoint), profile)
+            report("the bootstrap server still carries the profile of the endpoint")
+            check_profile_registration(registration, profile)
+            report("the registration carries the lifetime and the binding of the profile")
+            wire.stop()
+            wire = None
+        check_registration(registration, endpoint, expected_lifetime, tier["version"], binding,
                            tier["firmware"])
         observation = server.observe(battery_path)
         report("the " + server.name + " server observes " + battery_path)
@@ -308,6 +378,8 @@ def run_tier(name):
         return 0
     finally:
         server.close()
+        if wire is not None:
+            wire.stop()
         if process is not None and process.poll() is None:
             process.kill()
         remove_tap()

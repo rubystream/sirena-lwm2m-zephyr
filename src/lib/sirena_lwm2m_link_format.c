@@ -1,5 +1,6 @@
 #include "sirena_lwm2m_link_format.h"
 #include <sirena/lwm2m/object_registry.h>
+#include <sirena/lwm2m/objects.h>
 #include <zephyr/sys/util.h>
 #include <errno.h>
 #include <stdio.h>
@@ -15,6 +16,7 @@ struct sirena_lwm2m_link_format_context {
     uint16_t excluded_object_id;
     bool server_present;
     bool device_present;
+    bool active_server_present;
 };
 
 static int link_format_append(uint16_t object_id, uint16_t instance_id, void *user_data)
@@ -24,6 +26,16 @@ static int link_format_append(uint16_t object_id, uint16_t instance_id, void *us
 
     if (object_id == SIRENA_LWM2M_SECURITY_OBJECT_ID) {
         return 0;
+    }
+
+    if (object_id == SIRENA_LWM2M_SERVER_OBJECT_ID) {
+        if (context->active_server_present) {
+            if (instance_id != sirena_lwm2m_objects_active_server_instance()) {
+                return 0;
+            }
+        } else if (context->server_present) {
+            return 0;
+        }
     }
 
     if (object_id == context->excluded_object_id) {
@@ -56,10 +68,17 @@ int sirena_lwm2m_link_format_objects(char *buffer, size_t capacity, size_t *leng
         .length = 0U,
         .excluded_object_id = excluded_object_id,
     };
+    struct sirena_lwm2m_instance *instance = NULL;
     int rc;
 
     if (buffer == NULL || length == NULL || capacity == 0U) {
         return -EINVAL;
+    }
+
+    if (sirena_lwm2m_find_instance(SIRENA_LWM2M_SERVER_OBJECT_ID,
+                                   sirena_lwm2m_objects_active_server_instance(),
+                                   &instance) == 0) {
+        context.active_server_present = true;
     }
 
     rc = sirena_lwm2m_foreach_instance(link_format_append, &context);

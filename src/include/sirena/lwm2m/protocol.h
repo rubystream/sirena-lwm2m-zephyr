@@ -6,6 +6,7 @@
 #include <stdbool.h>
 #include <sirena/lwm2m/object_registry.h>
 #include <sirena/lwm2m/codec.h>
+#include <zephyr/sys/util.h>
 
 enum sirena_lwm2m_status {
     SIRENA_LWM2M_STATUS_CHANGED = 0,
@@ -78,6 +79,12 @@ int sirena_lwm2m_protocol_execute(const struct sirena_lwm2m_protocol_request *re
                                   struct sirena_lwm2m_protocol_response *response);
 int sirena_lwm2m_protocol_read(uint16_t object_id, uint16_t instance_id, uint16_t resource_id,
                                uint16_t content_format, void *buffer, size_t *length);
+#if IS_ENABLED(CONFIG_SIRENA_LWM2M_BOOTSTRAP)
+int sirena_lwm2m_protocol_bootstrap_write(uint16_t object_id, uint16_t instance_id,
+                                          uint16_t resource_id, bool has_resource,
+                                          uint16_t content_format, const void *payload,
+                                          size_t payload_length, size_t *skipped);
+#endif
 int sirena_lwm2m_protocol_send_encode(const struct sirena_lwm2m_send_record *records,
                                        size_t count, void *buffer, size_t *length);
 int sirena_lwm2m_notify_resource(uint16_t object_id, uint16_t instance_id,

@@ -1,6 +1,9 @@
 #include "sirena_lwm2m_bindings.h"
 #include "sirena_lwm2m_coap_endpoint.h"
 #include "sirena_lwm2m_credentials.h"
+#if IS_ENABLED(CONFIG_SIRENA_LWM2M_BOOTSTRAP)
+#include "sirena_lwm2m_bootstrap.h"
+#endif
 #include "sirena_lwm2m_exchange.h"
 #include <sirena/lwm2m/dtls.h>
 #include <sirena/lwm2m/engine.h>
@@ -50,11 +53,6 @@ static void credentials_release(void)
     sirena_lwm2m_credentials_release(CONFIG_SIRENA_LWM2M_DTLS_SEC_TAG);
 }
 
-static int credentials_register(int64_t mode)
-{
-    return sirena_lwm2m_credentials_register_mode(CONFIG_SIRENA_LWM2M_DTLS_SEC_TAG, mode);
-}
-
 static void dtls_session_close(void)
 {
     sirena_lwm2m_coap_endpoint_stop();
@@ -68,14 +66,14 @@ static void dtls_session_close(void)
     session_active = false;
 }
 
-static int dtls_session_open(void)
+static int dtls_session_open_instance(uint16_t security_instance,
+                                     const struct net_sockaddr_storage *storage)
 {
     static const int psk_ciphersuites[] = { MBEDTLS_TLS_PSK_WITH_AES_128_CCM_8 };
     static const int cert_ciphersuites[] = { MBEDTLS_TLS_ECDHE_ECDSA_WITH_AES_128_CCM_8 };
     const int *ciphersuites;
     size_t ciphersuite_count;
     sec_tag_t tags[] = { CONFIG_SIRENA_LWM2M_DTLS_SEC_TAG };
-    struct net_sockaddr_storage storage;
     int verify;
     int64_t mode;
     int rc;
@@ -84,7 +82,7 @@ static int dtls_session_open(void)
         return 0;
     }
 
-    rc = sirena_lwm2m_get_integer(SIRENA_LWM2M_SECURITY_OBJECT_ID, 0U,
+    rc = sirena_lwm2m_get_integer(SIRENA_LWM2M_SECURITY_OBJECT_ID, security_instance,
                                   SIRENA_LWM2M_SECURITY_MODE_RESOURCE, &mode);
     if (rc != 0) {
         return rc;
@@ -106,12 +104,8 @@ static int dtls_session_open(void)
         verify = ZSOCK_TLS_PEER_VERIFY_NONE;
     }
 
-    rc = sirena_lwm2m_exchange_server_address(&storage, SIRENA_LWM2M_URI_SCHEME_COAPS);
-    if (rc != 0) {
-        return rc;
-    }
-
-    rc = credentials_register(mode);
+    rc = sirena_lwm2m_credentials_register_instance(CONFIG_SIRENA_LWM2M_DTLS_SEC_TAG, mode,
+                                                   security_instance);
     if (rc != 0) {
         return rc;
     }
@@ -152,7 +146,7 @@ static int dtls_session_open(void)
         return rc;
     }
 
-    rc = zsock_connect(client_socket, net_sad(&storage), sizeof(struct net_sockaddr_in));
+    rc = zsock_connect(client_socket, net_sad(storage), sizeof(struct net_sockaddr_in));
     if (rc != 0) {
         dtls_session_close();
 
@@ -169,6 +163,19 @@ static int dtls_session_open(void)
     session_active = true;
 
     return 0;
+}
+
+static int dtls_session_open(void)
+{
+    struct net_sockaddr_storage storage;
+    int rc;
+
+    rc = sirena_lwm2m_exchange_server_address(&storage, SIRENA_LWM2M_URI_SCHEME_COAPS);
+    if (rc != 0) {
+        return rc;
+    }
+
+    return dtls_session_open_instance(sirena_lwm2m_objects_active_security_instance(), &storage);
 }
 
 static int dtls_request(const char *path, enum coap_method method, bool content_format_present,
@@ -326,7 +333,7 @@ int sirena_lwm2m_dtls_start_engine(void)
     int64_t mode;
     int rc;
 
-    rc = sirena_lwm2m_get_integer(SIRENA_LWM2M_SECURITY_OBJECT_ID, 0U,
+    rc = sirena_lwm2m_get_integer(SIRENA_LWM2M_SECURITY_OBJECT_ID, sirena_lwm2m_objects_active_security_instance(),
                                   SIRENA_LWM2M_SECURITY_MODE_RESOURCE, &mode);
     if (rc != 0) {
         return rc;
@@ -385,6 +392,57 @@ int sirena_lwm2m_dtls_stop(void)
 
     return sirena_lwm2m_engine_submit(SIRENA_LWM2M_ENGINE_OPERATION_STOP_DTLS, NULL);
 }
+
+#if IS_ENABLED(CONFIG_SIRENA_LWM2M_BOOTSTRAP)
+int sirena_lwm2m_dtls_bootstrap(const struct net_sockaddr_storage *address, const char *path,
+                                uint16_t security_instance)
+{
+    int64_t deadline;
+    int rc;
+
+    dtls_session_close();
+    location_path[0] = '\0';
+
+    rc = dtls_session_open_instance(security_instance, address);
+    if (rc != 0) {
+        return rc;
+    }
+
+    if (!transport_started) {
+        rc = sirena_lwm2m_protocol_init();
+        if (rc != 0) {
+            dtls_session_close();
+
+            return rc;
+        }
+
+        transport_started = true;
+    }
+
+    rc = sirena_lwm2m_exchange_request_to(address, path, COAP_METHOD_POST, false, 0U, NULL, 0U,
+                                           NULL, 0U);
+    if (rc != 0) {
+        dtls_session_close();
+
+        return rc;
+    }
+
+    deadline = k_uptime_get() + CONFIG_SIRENA_LWM2M_BOOTSTRAP_STEP_TIMEOUT_MS;
+    while (!sirena_lwm2m_bootstrap_sequence_done()) {
+        if (k_uptime_get() >= deadline) {
+            dtls_session_close();
+
+            return -ETIMEDOUT;
+        }
+
+        (void)dtls_poll(CONFIG_SIRENA_LWM2M_BOOTSTRAP_POLL_INTERVAL_MS);
+    }
+
+    dtls_session_close();
+
+    return 0;
+}
+#endif
 
 int sirena_lwm2m_dtls_get_location_path(char *buffer, size_t *length)
 {

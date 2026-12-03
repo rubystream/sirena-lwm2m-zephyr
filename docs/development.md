@@ -94,8 +94,16 @@ A successful run prints `sirena zephyr smoke ok`.
 | Build and run protocol tests | `npm run test:protocol` |
 | Build and run the protocol bounds tests | `npm run test:protocol-bounds` |
 | Build and run MQTT transport tests | `npm run test:mqtt` |
+| Build and run the protocol tests with the bootstrap enabled | `npm run test:protocol-bootstrap` |
+| Build and run the protocol tests with a short bootstrap step timeout | `npm run test:protocol-bootstrap-timeout` |
+| Build and run the protocol tests with the bootstrap retries | `npm run test:protocol-bootstrap-retry` |
+| Build and run the protocol tests with the bootstrap rotation | `npm run test:protocol-bootstrap-rotation` |
+| Build and run the DTLS tests with the bootstrap enabled | `npm run test:dtls-bootstrap` |
+| Build and run the sample tests with the bootstrap enabled | `npm run test:sample-bootstrap` |
 | Build the native simulator sample | `npm run build:sample` |
 | Run the native simulator sample | `npm run run:sample` |
+| Build the native simulator sample with the bootstrap flow | `npm run build:sample-bootstrap` |
+| Run the native simulator sample with the bootstrap flow | `npm run run:sample-bootstrap` |
 | Build and run the end-to-end sample tests | `npm run test:sample` |
 | Build and run the two-tier conformance harness | `npm run test:conformance` |
 | Build and run the Leshan tier of the conformance harness | `npm run test:conformance:leshan` |
@@ -243,6 +251,40 @@ Flashing requires host access to USB programming/debugging hardware.
   use only `npm run flash` or `npm run deploy`.
 - Run all commands from the repository root so Compose and npm resolve the
   correct paths.
+
+## The bootstrap in an application
+
+An application that lets a device ask a bootstrap server for its account uses
+three calls of the module and one header:
+
+1. `sirena_lwm2m_provision_instance()` of `sirena/lwm2m/objects.h` writes the
+   bootstrap account into the instance the application wants for it, with the
+   bootstrap flag set.
+2. `sirena_lwm2m_bootstrap()` of `sirena/lwm2m/bootstrap.h` runs the
+   sequence and returns when it ends. The result carries the security
+   instance and the server instance of the account the bootstrap produced.
+3. `sirena_lwm2m_erase_account()` of `sirena/lwm2m/objects.h` empties the
+   bootstrap account once the application persisted the account it received.
+
+The call is compiled out unless the build sets
+`CONFIG_SIRENA_LWM2M_BOOTSTRAP`, and the header declares it only then. The
+MQTT binding does not carry the bootstrap: the CoAP and the CoAP/DTLS bindings
+do. The CoAP binding carries it in the noSec mode only, the CoAP/DTLS binding
+in the PSK, the raw public key and the certificate modes.
+
+The bounds of the module are the limits the application has to plan for:
+
+| Bound | Symbol | Default |
+| --- | --- | --- |
+| Accounts the store holds | `CONFIG_SIRENA_LWM2M_SECURITY_INSTANCES`, `CONFIG_SIRENA_LWM2M_SERVER_INSTANCES` | `2` each |
+| Attempts of one bootstrap call | `CONFIG_SIRENA_LWM2M_BOOTSTRAP_RETRY_COUNT` | `3` |
+| Interval between two attempts | `CONFIG_SIRENA_LWM2M_BOOTSTRAP_RETRY_INTERVAL_MS` | `1000` |
+| Time the session waits for a step | `CONFIG_SIRENA_LWM2M_BOOTSTRAP_STEP_TIMEOUT_MS` | `30000` |
+
+The contract of the application, the account store and the failure codes of
+every step are in the [built-in objects guide](objects.md#the-account-store-and-the-bootstrap-contract),
+the [protocol guide](protocol.md#the-bootstrap-sequence) and the
+[transport guide](transport.md#the-bootstrap-session).
 
 ## Reference
 

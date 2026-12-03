@@ -1,0 +1,30 @@
+config SIRENA_LWM2M_TEST_BOOTSTRAP_TIMEOUT
+	bool "Exercise the bootstrap step timeout"
+	default n
+	help
+	  Runs the test that waits for a bootstrap step the server
+	  never sends. The build needs a short bootstrap step
+	  timeout for the test to finish.
+
+config SIRENA_LWM2M_TEST_BOOTSTRAP_RETRY
+	bool "Exercise the bootstrap retries"
+	default n
+	help
+	  Runs the test that waits for a bootstrap server that never
+	  answers. The build needs short timeouts for the test to
+	  finish.
+
+config SIRENA_LWM2M_TEST_BOOTSTRAP_ROTATION
+	bool "Exercise the rotation path of the bootstrap"
+	default n
+	help
+	  Runs the test that bootstraps a device twice. The build needs
+	  room for a second bootstrap account.
+
+config SIRENA_LWM2M_TEST_BOOTSTRAP_FULL
+	bool "Exercise the whole bootstrap sequence"
+	default n
+	help
+	  Runs the tests that drive the whole bootstrap sequence. The
+	  builds with short timeouts leave them out, because they need
+	  the time the full sequence takes.

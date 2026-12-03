@@ -1,6 +1,7 @@
 #include <sirena/lwm2m/objects.h>
 #include <sirena/lwm2m/firmware_update.h>
 #include <sirena/lwm2m/engine.h>
+#include "sirena_lwm2m_object_registry.h"
 #include <sirena/lwm2m/object_registry.h>
 #include <zephyr/sys/util.h>
 #include <string.h>
@@ -8,6 +9,9 @@
 
 #define SIRENA_LWM2M_SECURITY_OBJECT_ID 0U
 #define SIRENA_LWM2M_SERVER_OBJECT_ID 1U
+#define SIRENA_LWM2M_SECURITY_BOOTSTRAP_RESOURCE 1U
+#define SIRENA_LWM2M_SECURITY_WRITE_PENDING 1U
+#define SIRENA_LWM2M_SECURITY_WRITE_FLAGGED 2U
 #define SIRENA_LWM2M_DEVICE_OBJECT_ID 3U
 #define SIRENA_LWM2M_SECURITY_URI_RESOURCE 0U
 #define SIRENA_LWM2M_SECURITY_MODE_RESOURCE 2U
@@ -80,26 +84,30 @@ struct sirena_lwm2m_device_instance {
 #endif
 };
 
-static struct sirena_lwm2m_security_instance security_instance;
-static struct sirena_lwm2m_server_instance server_instance;
+static bool objects_initialized;
+static uint16_t active_security_instance = 0U;
+static uint16_t active_server_instance = 0U;
+
+static struct sirena_lwm2m_security_instance security_instances[CONFIG_SIRENA_LWM2M_SECURITY_INSTANCES];
+static struct sirena_lwm2m_server_instance server_instances[CONFIG_SIRENA_LWM2M_SERVER_INSTANCES];
 static struct sirena_lwm2m_device_instance device_instance;
 
 static struct sirena_lwm2m_resource_entry security_resources[] = {
     { .id = 0U, .operations = SIRENA_LWM2M_OP_READ, .type = SIRENA_LWM2M_VALUE_STRING,
-      .kind = SIRENA_LWM2M_RESOURCE_VALUE, .data = security_instance.server_uri,
+      .kind = SIRENA_LWM2M_RESOURCE_VALUE, .data = security_instances[0].server_uri,
       .capacity = CONFIG_SIRENA_LWM2M_SERVER_URI_MAX },
-    { .id = 1U, .operations = SIRENA_LWM2M_OP_READ, .type = SIRENA_LWM2M_VALUE_BOOLEAN,
-      .kind = SIRENA_LWM2M_RESOURCE_CONSTANT },
+    { .id = SIRENA_LWM2M_SECURITY_BOOTSTRAP_RESOURCE, .operations = SIRENA_LWM2M_OP_READ,
+      .type = SIRENA_LWM2M_VALUE_BOOLEAN, .kind = SIRENA_LWM2M_RESOURCE_VALUE },
     { .id = 2U, .operations = SIRENA_LWM2M_OP_READ, .type = SIRENA_LWM2M_VALUE_INTEGER,
       .kind = SIRENA_LWM2M_RESOURCE_VALUE },
     { .id = SIRENA_LWM2M_SECURITY_IDENTITY_RESOURCE, .operations = SIRENA_LWM2M_OP_READ, .type = SIRENA_LWM2M_VALUE_OPAQUE,
-      .kind = SIRENA_LWM2M_RESOURCE_VALUE, .data = security_instance.identity,
+      .kind = SIRENA_LWM2M_RESOURCE_VALUE, .data = security_instances[0].identity,
       .capacity = CONFIG_SIRENA_LWM2M_CERTIFICATE_MAX },
     { .id = SIRENA_LWM2M_SECURITY_SERVER_PUBLIC_KEY_RESOURCE, .operations = SIRENA_LWM2M_OP_READ, .type = SIRENA_LWM2M_VALUE_OPAQUE,
-      .kind = SIRENA_LWM2M_RESOURCE_VALUE, .data = security_instance.server_public_key,
+      .kind = SIRENA_LWM2M_RESOURCE_VALUE, .data = security_instances[0].server_public_key,
       .capacity = CONFIG_SIRENA_LWM2M_CERTIFICATE_MAX },
     { .id = SIRENA_LWM2M_SECURITY_SECRET_KEY_RESOURCE, .operations = SIRENA_LWM2M_OP_READ, .type = SIRENA_LWM2M_VALUE_OPAQUE,
-      .kind = SIRENA_LWM2M_RESOURCE_VALUE, .data = security_instance.secret_key,
+      .kind = SIRENA_LWM2M_RESOURCE_VALUE, .data = security_instances[0].secret_key,
       .capacity = CONFIG_SIRENA_LWM2M_CERTIFICATE_MAX },
     { .id = SIRENA_LWM2M_SECURITY_SHORT_SERVER_ID_RESOURCE, .operations = SIRENA_LWM2M_OP_READ, .type = SIRENA_LWM2M_VALUE_INTEGER,
       .kind = SIRENA_LWM2M_RESOURCE_VALUE },
@@ -108,15 +116,15 @@ static struct sirena_lwm2m_resource_entry security_resources[] = {
       .type = SIRENA_LWM2M_VALUE_INTEGER, .kind = SIRENA_LWM2M_RESOURCE_VALUE },
     { .id = 7U, .operations = SIRENA_LWM2M_OP_READ, .kconfig_gated = true,
       .type = SIRENA_LWM2M_VALUE_OPAQUE, .kind = SIRENA_LWM2M_RESOURCE_VALUE,
-      .data = security_instance.sms_binding_key_parameters,
+      .data = security_instances[0].sms_binding_key_parameters,
       .capacity = CONFIG_SIRENA_LWM2M_CREDENTIAL_MAX },
     { .id = 8U, .operations = SIRENA_LWM2M_OP_READ, .kconfig_gated = true,
       .type = SIRENA_LWM2M_VALUE_OPAQUE, .kind = SIRENA_LWM2M_RESOURCE_VALUE,
-      .data = security_instance.sms_binding_secret_key,
+      .data = security_instances[0].sms_binding_secret_key,
       .capacity = CONFIG_SIRENA_LWM2M_CREDENTIAL_MAX },
     { .id = 9U, .operations = SIRENA_LWM2M_OP_READ, .kconfig_gated = true,
       .type = SIRENA_LWM2M_VALUE_STRING, .kind = SIRENA_LWM2M_RESOURCE_VALUE,
-      .data = security_instance.server_sms_number,
+      .data = security_instances[0].server_sms_number,
       .capacity = CONFIG_SIRENA_LWM2M_SERVER_STRING_MAX },
     { .id = 11U, .operations = SIRENA_LWM2M_OP_READ, .kconfig_gated = true,
       .type = SIRENA_LWM2M_VALUE_INTEGER, .kind = SIRENA_LWM2M_RESOURCE_VALUE },
@@ -126,7 +134,7 @@ static struct sirena_lwm2m_resource_entry security_resources[] = {
       .type = SIRENA_LWM2M_VALUE_UNSIGNED, .kind = SIRENA_LWM2M_RESOURCE_VALUE },
     { .id = 14U, .operations = SIRENA_LWM2M_OP_READ, .kconfig_gated = true,
       .type = SIRENA_LWM2M_VALUE_STRING, .kind = SIRENA_LWM2M_RESOURCE_VALUE,
-      .data = security_instance.sni, .capacity = CONFIG_SIRENA_LWM2M_SERVER_STRING_MAX },
+      .data = security_instances[0].sni, .capacity = CONFIG_SIRENA_LWM2M_SERVER_STRING_MAX },
     { .id = 15U, .operations = SIRENA_LWM2M_OP_READ, .kconfig_gated = true,
       .type = SIRENA_LWM2M_VALUE_UNSIGNED, .kind = SIRENA_LWM2M_RESOURCE_VALUE },
     { .id = 22U, .operations = SIRENA_LWM2M_OP_READ, .kconfig_gated = true,
@@ -141,7 +149,7 @@ static struct sirena_lwm2m_resource_entry security_resources[] = {
       .type = SIRENA_LWM2M_VALUE_INTEGER, .kind = SIRENA_LWM2M_RESOURCE_VALUE },
     { .id = 30U, .operations = SIRENA_LWM2M_OP_READ, .kconfig_gated = true,
       .type = SIRENA_LWM2M_VALUE_STRING, .kind = SIRENA_LWM2M_RESOURCE_VALUE,
-      .data = security_instance.rds_application_id,
+      .data = security_instances[0].rds_application_id,
       .capacity = CONFIG_SIRENA_LWM2M_SERVER_STRING_MAX },
     { .id = 17U, .operations = SIRENA_LWM2M_OP_READ, .kconfig_gated = true,
       .type = SIRENA_LWM2M_VALUE_OBJECT_LINK, .kind = SIRENA_LWM2M_RESOURCE_VALUE },
@@ -149,6 +157,36 @@ static struct sirena_lwm2m_resource_entry security_resources[] = {
       .type = SIRENA_LWM2M_VALUE_OBJECT_LINK, .kind = SIRENA_LWM2M_RESOURCE_VALUE },
 #endif
 };
+
+static struct sirena_lwm2m_resource_entry security_instance_resources[CONFIG_SIRENA_LWM2M_SECURITY_INSTANCES][ARRAY_SIZE(security_resources)];
+
+static struct sirena_lwm2m_resource_entry *security_instance_find_resource(uint16_t instance_id,
+                                                                          uint16_t resource_id)
+{
+    size_t i;
+
+    if (instance_id >= CONFIG_SIRENA_LWM2M_SECURITY_INSTANCES) {
+        return NULL;
+    }
+
+    for (i = 0U; i < ARRAY_SIZE(security_instance_resources[instance_id]); ++i) {
+        if (security_instance_resources[instance_id][i].id == resource_id) {
+            return &security_instance_resources[instance_id][i];
+        }
+    }
+
+    return NULL;
+}
+
+static void security_instance_set_bootstrap(uint16_t instance_id, bool bootstrap)
+{
+    struct sirena_lwm2m_resource_entry *entry =
+        security_instance_find_resource(instance_id, SIRENA_LWM2M_SECURITY_BOOTSTRAP_RESOURCE);
+
+    if (entry != NULL) {
+        entry->boolean = bootstrap;
+    }
+}
 
 static struct sirena_lwm2m_resource_entry server_resources[] = {
     { .id = 0U, .operations = SIRENA_LWM2M_OP_READ, .type = SIRENA_LWM2M_VALUE_INTEGER,
@@ -159,7 +197,7 @@ static struct sirena_lwm2m_resource_entry server_resources[] = {
       .type = SIRENA_LWM2M_VALUE_BOOLEAN, .kind = SIRENA_LWM2M_RESOURCE_VALUE },
     { .id = 7U, .operations = SIRENA_LWM2M_OP_READ | SIRENA_LWM2M_OP_WRITE,
       .type = SIRENA_LWM2M_VALUE_STRING, .kind = SIRENA_LWM2M_RESOURCE_VALUE,
-      .data = server_instance.binding, .capacity = CONFIG_SIRENA_LWM2M_SERVER_STRING_MAX },
+      .data = server_instances[0].binding, .capacity = CONFIG_SIRENA_LWM2M_SERVER_STRING_MAX },
     { .id = 8U, .operations = SIRENA_LWM2M_OP_EXEC, .type = SIRENA_LWM2M_VALUE_NONE,
       .kind = SIRENA_LWM2M_RESOURCE_EXECUTE },
 #if IS_ENABLED(CONFIG_SIRENA_LWM2M_OBJECT_SERVER_OPTIONAL)
@@ -176,6 +214,8 @@ static struct sirena_lwm2m_resource_entry server_resources[] = {
       .kind = SIRENA_LWM2M_RESOURCE_VALUE },
 #endif
 };
+
+static struct sirena_lwm2m_resource_entry server_instance_resources[CONFIG_SIRENA_LWM2M_SERVER_INSTANCES][ARRAY_SIZE(server_resources)];
 
 static struct sirena_lwm2m_resource_entry device_resources[] = {
     { .id = 0U, .operations = SIRENA_LWM2M_OP_READ, .type = SIRENA_LWM2M_VALUE_STRING,
@@ -463,10 +503,115 @@ static int resources_add(uint16_t object_id, uint16_t instance_id,
     return 0;
 }
 
+static void rebind_security_resources(size_t instance_index)
+{
+    size_t r;
+
+    for (r = 0U; r < ARRAY_SIZE(security_resources); ++r) {
+        uint8_t *data = security_instance_resources[instance_index][r].data;
+
+        if (data == (uint8_t *)security_instances[0].server_uri) {
+            data = security_instances[instance_index].server_uri;
+        } else if (data == (uint8_t *)security_instances[0].identity) {
+            data = security_instances[instance_index].identity;
+        } else if (data == (uint8_t *)security_instances[0].server_public_key) {
+            data = security_instances[instance_index].server_public_key;
+        } else if (data == (uint8_t *)security_instances[0].secret_key) {
+            data = security_instances[instance_index].secret_key;
+        }
+#if IS_ENABLED(CONFIG_SIRENA_LWM2M_OBJECT_SECURITY_OPTIONAL)
+        else if (data == (uint8_t *)security_instances[0].sms_binding_key_parameters) {
+            data = security_instances[instance_index].sms_binding_key_parameters;
+        } else if (data == security_instances[0].sms_binding_secret_key) {
+            data = security_instances[instance_index].sms_binding_secret_key;
+        } else if (data == security_instances[0].server_sms_number) {
+            data = security_instances[instance_index].server_sms_number;
+        } else if (data == security_instances[0].sni) {
+            data = security_instances[instance_index].sni;
+        } else if (data == security_instances[0].rds_application_id) {
+            data = security_instances[instance_index].rds_application_id;
+        }
+#endif
+        security_instance_resources[instance_index][r].data = data;
+    }
+}
+
+static void rebind_server_resources(size_t instance_index)
+{
+    size_t r;
+
+    for (r = 0U; r < ARRAY_SIZE(server_resources); ++r) {
+        uint8_t *data = server_instance_resources[instance_index][r].data;
+
+        if (data == (uint8_t *)server_instances[0].binding) {
+            data = server_instances[instance_index].binding;
+        }
+        server_instance_resources[instance_index][r].data = data;
+    }
+}
+
+static int account_instance(uint16_t object_id, uint16_t instance_id,
+                           struct sirena_lwm2m_resource_entry *entries, size_t count)
+{
+    int rc;
+
+    rc = sirena_lwm2m_create_instance(object_id, instance_id, NULL);
+    if (rc != 0) {
+        return rc;
+    }
+
+    rc = resources_add(object_id, instance_id, entries, count);
+    if (rc != 0) {
+        sirena_lwm2m_delete_instance(object_id, instance_id);
+        return rc;
+    }
+
+    return 0;
+}
+
+static int security_account_instance(uint16_t instance_id)
+{
+    struct sirena_lwm2m_instance *instance = NULL;
+
+    if (sirena_lwm2m_find_instance(SIRENA_LWM2M_SECURITY_OBJECT_ID, instance_id,
+                                    &instance) == 0) {
+        return -EEXIST;
+    }
+
+    memcpy(security_instance_resources[instance_id], security_resources,
+           sizeof(security_resources));
+    rebind_security_resources(instance_id);
+
+    return account_instance(SIRENA_LWM2M_SECURITY_OBJECT_ID, instance_id,
+                            security_instance_resources[instance_id],
+                            ARRAY_SIZE(security_resources));
+}
+
+static int server_account_instance(uint16_t instance_id)
+{
+    struct sirena_lwm2m_instance *instance = NULL;
+
+    if (sirena_lwm2m_find_instance(SIRENA_LWM2M_SERVER_OBJECT_ID, instance_id,
+                                    &instance) == 0) {
+        return -EEXIST;
+    }
+
+    memcpy(server_instance_resources[instance_id], server_resources,
+           sizeof(server_resources));
+    rebind_server_resources(instance_id);
+
+    return account_instance(SIRENA_LWM2M_SERVER_OBJECT_ID, instance_id,
+                            server_instance_resources[instance_id],
+                            ARRAY_SIZE(server_resources));
+}
+
 int sirena_lwm2m_objects_init(void)
 {
     size_t i;
     int rc;
+
+    active_security_instance = 0U;
+    active_server_instance = 0U;
 
     for (i = 0U; i < ARRAY_SIZE(object_definitions); ++i) {
         const struct sirena_lwm2m_object_definition *definition = &object_definitions[i];
@@ -474,6 +619,22 @@ int sirena_lwm2m_objects_init(void)
         rc = sirena_lwm2m_register_object(definition->object_id, false);
         if (rc != 0) {
             return rc;
+        }
+
+        if (definition->object_id == SIRENA_LWM2M_SECURITY_OBJECT_ID) {
+            rc = security_account_instance(0U);
+            if (rc != 0 && rc != -EEXIST) {
+                return rc;
+            }
+            continue;
+        }
+
+        if (definition->object_id == SIRENA_LWM2M_SERVER_OBJECT_ID) {
+            rc = server_account_instance(0U);
+            if (rc != 0 && rc != -EEXIST) {
+                return rc;
+            }
+            continue;
         }
 
         rc = sirena_lwm2m_create_instance(definition->object_id, 0U, NULL);
@@ -494,6 +655,8 @@ int sirena_lwm2m_objects_init(void)
         return rc;
     }
 #endif
+
+    objects_initialized = true;
 
     return 0;
 }
@@ -524,6 +687,22 @@ static int create_object_instance(uint16_t object_id, uint16_t instance_id)
     rc = sirena_lwm2m_register_object(definition->object_id, false);
     if (rc != 0) {
         return rc;
+    }
+
+    if (definition->object_id == SIRENA_LWM2M_SECURITY_OBJECT_ID) {
+        if (instance_id >= CONFIG_SIRENA_LWM2M_SECURITY_INSTANCES) {
+            return -ENOMEM;
+        }
+
+        return security_account_instance(instance_id);
+    }
+
+    if (definition->object_id == SIRENA_LWM2M_SERVER_OBJECT_ID) {
+        if (instance_id >= CONFIG_SIRENA_LWM2M_SERVER_INSTANCES) {
+            return -ENOMEM;
+        }
+
+        return server_account_instance(instance_id);
     }
 
     rc = sirena_lwm2m_create_instance(definition->object_id, instance_id, NULL);
@@ -558,6 +737,17 @@ int sirena_lwm2m_object_create_instance(uint16_t object_id, uint16_t instance_id
 
 int sirena_lwm2m_objects_create_instance(uint16_t object_id, uint16_t instance_id)
 {
+    return create_object_instance(object_id, instance_id);
+}
+
+int sirena_lwm2m_objects_ensure_instance(uint16_t object_id, uint16_t instance_id)
+{
+    struct sirena_lwm2m_instance *instance = NULL;
+
+    if (sirena_lwm2m_find_instance(object_id, instance_id, &instance) == 0) {
+        return 0;
+    }
+
     return create_object_instance(object_id, instance_id);
 }
 
@@ -890,17 +1080,54 @@ int sirena_lwm2m_set_execute_handler(sirena_lwm2m_execute_handler_t handler,
 
 static int objects_ensure(void)
 {
-    struct sirena_lwm2m_instance *instance;
-
-    if (sirena_lwm2m_find_instance(SIRENA_LWM2M_SECURITY_OBJECT_ID, 0U, &instance) == 0 &&
-        sirena_lwm2m_find_instance(SIRENA_LWM2M_SERVER_OBJECT_ID, 0U, &instance) == 0) {
+    if (objects_initialized) {
         return 0;
     }
 
     return sirena_lwm2m_objects_init();
 }
 
-int sirena_lwm2m_provision(const struct sirena_lwm2m_provisioning *provisioning)
+int sirena_lwm2m_erase_account(uint16_t security_instance)
+{
+    static const uint16_t credential_resources[] = {
+        SIRENA_LWM2M_SECURITY_IDENTITY_RESOURCE,
+        SIRENA_LWM2M_SECURITY_SERVER_PUBLIC_KEY_RESOURCE,
+        SIRENA_LWM2M_SECURITY_SECRET_KEY_RESOURCE,
+    };
+    size_t i;
+    int rc = 0;
+
+    if (security_instance >= CONFIG_SIRENA_LWM2M_SECURITY_INSTANCES) {
+        return -ENOMEM;
+    }
+
+    for (i = 0U; i < ARRAY_SIZE(credential_resources); ++i) {
+        int written = sirena_lwm2m_set_opaque(SIRENA_LWM2M_SECURITY_OBJECT_ID, security_instance,
+                                               credential_resources[i], NULL, 0U);
+
+        if (written != 0 && written != -ENOENT) {
+            rc = written;
+        }
+    }
+
+    {
+        int written = sirena_lwm2m_set_string(SIRENA_LWM2M_SECURITY_OBJECT_ID, security_instance,
+                                               SIRENA_LWM2M_SECURITY_URI_RESOURCE, "");
+
+        if (written != 0 && written != -ENOENT) {
+            rc = written;
+        }
+    }
+
+    {
+        security_instance_set_bootstrap(security_instance, false);
+    }
+
+    return rc;
+}
+
+int sirena_lwm2m_provision_instance(const struct sirena_lwm2m_provisioning *provisioning,
+                                       uint16_t instance_id, bool bootstrap)
 {
     int rc;
 
@@ -912,13 +1139,41 @@ int sirena_lwm2m_provision(const struct sirena_lwm2m_provisioning *provisioning)
         return -EINVAL;
     }
 
+    if (instance_id >= CONFIG_SIRENA_LWM2M_SECURITY_INSTANCES) {
+        return -ENOMEM;
+    }
+
+    if (instance_id >= CONFIG_SIRENA_LWM2M_SERVER_INSTANCES) {
+        return -ENOMEM;
+    }
+
     rc = objects_ensure();
     if (rc != 0) {
         return rc;
     }
 
+
+    rc = sirena_lwm2m_objects_ensure_instance(SIRENA_LWM2M_SECURITY_OBJECT_ID, instance_id);
+    if (rc != 0) {
+        return rc;
+    }
+
+    rc = sirena_lwm2m_objects_ensure_instance(SIRENA_LWM2M_SERVER_OBJECT_ID, instance_id);
+    if (rc != 0) {
+        return rc;
+    }
+
+    rc = sirena_lwm2m_objects_set_active_account(instance_id, instance_id);
+    if (rc != 0) {
+        return rc;
+    }
+
+    {
+        security_instance_set_bootstrap(instance_id, bootstrap);
+    }
+
     if (provisioning->server_uri != NULL) {
-        rc = sirena_lwm2m_set_string(SIRENA_LWM2M_SECURITY_OBJECT_ID, 0U,
+        rc = sirena_lwm2m_set_string(SIRENA_LWM2M_SECURITY_OBJECT_ID, instance_id,
                                  SIRENA_LWM2M_SECURITY_URI_RESOURCE,
                                      provisioning->server_uri);
         if (rc != 0) {
@@ -926,21 +1181,21 @@ int sirena_lwm2m_provision(const struct sirena_lwm2m_provisioning *provisioning)
         }
     }
 
-    rc = sirena_lwm2m_set_integer(SIRENA_LWM2M_SECURITY_OBJECT_ID, 0U,
+    rc = sirena_lwm2m_set_integer(SIRENA_LWM2M_SECURITY_OBJECT_ID, instance_id,
                                   SIRENA_LWM2M_SECURITY_MODE_RESOURCE,
                                   (int64_t)provisioning->security_mode);
     if (rc != 0) {
         return rc;
     }
 
-    rc = sirena_lwm2m_set_opaque(SIRENA_LWM2M_SECURITY_OBJECT_ID, 0U,
+    rc = sirena_lwm2m_set_opaque(SIRENA_LWM2M_SECURITY_OBJECT_ID, instance_id,
                                  SIRENA_LWM2M_SECURITY_IDENTITY_RESOURCE,
                                  provisioning->identity, provisioning->identity_length);
     if (rc != 0) {
         return rc;
     }
 
-    rc = sirena_lwm2m_set_opaque(SIRENA_LWM2M_SECURITY_OBJECT_ID, 0U,
+    rc = sirena_lwm2m_set_opaque(SIRENA_LWM2M_SECURITY_OBJECT_ID, instance_id,
                                  SIRENA_LWM2M_SECURITY_SERVER_PUBLIC_KEY_RESOURCE,
                                  provisioning->server_public_key,
                                  provisioning->server_public_key_length);
@@ -948,34 +1203,34 @@ int sirena_lwm2m_provision(const struct sirena_lwm2m_provisioning *provisioning)
         return rc;
     }
 
-    rc = sirena_lwm2m_set_opaque(SIRENA_LWM2M_SECURITY_OBJECT_ID, 0U,
+    rc = sirena_lwm2m_set_opaque(SIRENA_LWM2M_SECURITY_OBJECT_ID, instance_id,
                                  SIRENA_LWM2M_SECURITY_SECRET_KEY_RESOURCE,
                                  provisioning->secret_key, provisioning->secret_key_length);
     if (rc != 0) {
         return rc;
     }
 
-    rc = sirena_lwm2m_set_integer(SIRENA_LWM2M_SECURITY_OBJECT_ID, 0U,
+    rc = sirena_lwm2m_set_integer(SIRENA_LWM2M_SECURITY_OBJECT_ID, instance_id,
                                   SIRENA_LWM2M_SECURITY_SHORT_SERVER_ID_RESOURCE,
                                   (int64_t)provisioning->short_server_id);
     if (rc != 0) {
         return rc;
     }
 
-    rc = sirena_lwm2m_set_integer(SIRENA_LWM2M_SERVER_OBJECT_ID, 0U, 0U,
+    rc = sirena_lwm2m_set_integer(SIRENA_LWM2M_SERVER_OBJECT_ID, instance_id, 0U,
                                   (int64_t)provisioning->short_server_id);
     if (rc != 0) {
         return rc;
     }
 
-    rc = sirena_lwm2m_set_integer(SIRENA_LWM2M_SERVER_OBJECT_ID, 0U, 1U,
+    rc = sirena_lwm2m_set_integer(SIRENA_LWM2M_SERVER_OBJECT_ID, instance_id, 1U,
                                   (int64_t)provisioning->lifetime);
     if (rc != 0) {
         return rc;
     }
 
     if (provisioning->binding != NULL) {
-        rc = sirena_lwm2m_set_string(SIRENA_LWM2M_SERVER_OBJECT_ID, 0U, 7U,
+        rc = sirena_lwm2m_set_string(SIRENA_LWM2M_SERVER_OBJECT_ID, instance_id, 7U,
                                      provisioning->binding);
         if (rc != 0) {
             return rc;
@@ -984,3 +1239,323 @@ int sirena_lwm2m_provision(const struct sirena_lwm2m_provisioning *provisioning)
 
     return 0;
 }
+
+int sirena_lwm2m_provision(const struct sirena_lwm2m_provisioning *provisioning)
+{
+    return sirena_lwm2m_provision_instance(provisioning, 0U, false);
+}
+
+static void security_account_clear_bootstrap(uint16_t instance_id)
+{
+    security_instance_set_bootstrap(instance_id, false);
+}
+
+#if IS_ENABLED(CONFIG_SIRENA_LWM2M_BOOTSTRAP)
+static int encode_record_buffer(const struct sirena_lwm2m_bootstrap_record *record,
+                                const void **buffer, size_t *length)
+{
+    if (record == NULL || record->value == NULL) {
+        return -EINVAL;
+    }
+
+    switch (record->value->type) {
+    case SIRENA_LWM2M_VALUE_BOOLEAN:
+        *buffer = &record->value->data.boolean;
+        *length = sizeof(record->value->data.boolean);
+        return 0;
+    case SIRENA_LWM2M_VALUE_INTEGER:
+        *buffer = &record->value->data.integer;
+        *length = sizeof(record->value->data.integer);
+        return 0;
+    case SIRENA_LWM2M_VALUE_UNSIGNED:
+        *buffer = &record->value->data.unsigned_integer;
+        *length = sizeof(record->value->data.unsigned_integer);
+        return 0;
+    case SIRENA_LWM2M_VALUE_STRING:
+        if (record->value->data.string.value == NULL) {
+            return -EINVAL;
+        }
+        *buffer = record->value->data.string.value;
+        *length = record->value->data.string.length;
+        return 0;
+    case SIRENA_LWM2M_VALUE_OPAQUE:
+        if (record->value->data.opaque.value == NULL &&
+            record->value->data.opaque.length > 0U) {
+            return -EINVAL;
+        }
+        *buffer = record->value->data.opaque.value;
+        *length = record->value->data.opaque.length;
+        return 0;
+    case SIRENA_LWM2M_VALUE_OBJECT_LINK: {
+        static uint8_t encode_buffer[4];
+
+        encode_buffer[0] = (uint8_t)(record->value->data.object_link.object_id >> 8);
+        encode_buffer[1] = (uint8_t)(record->value->data.object_link.object_id & 0xFF);
+        encode_buffer[2] = (uint8_t)(record->value->data.object_link.instance_id >> 8);
+        encode_buffer[3] = (uint8_t)(record->value->data.object_link.instance_id & 0xFF);
+        *buffer = encode_buffer;
+        *length = 4U;
+        return 0;
+    }
+    default:
+        return -ENOTSUP;
+    }
+}
+
+int sirena_lwm2m_bootstrap_write(const struct sirena_lwm2m_bootstrap_record *records,
+                                 size_t count, size_t *skipped)
+{
+    uint8_t security_state[CONFIG_SIRENA_LWM2M_SECURITY_INSTANCES] = { 0U };
+    size_t skip_count = 0U;
+    size_t i;
+
+    if (count > 0U && records == NULL) {
+        return -EINVAL;
+    }
+
+    for (i = 0U; i < count; ++i) {
+        const struct sirena_lwm2m_bootstrap_record *record = &records[i];
+        struct sirena_lwm2m_instance *instance = NULL;
+        struct sirena_lwm2m_resource *resource;
+        const struct sirena_lwm2m_object_definition *definition;
+        const void *buffer = NULL;
+        size_t length = 0U;
+        int rc;
+
+        if (record == NULL || record->value == NULL) {
+            return -EINVAL;
+        }
+
+        rc = encode_record_buffer(record, &buffer, &length);
+        if (rc != 0) {
+            return rc;
+        }
+
+        rc = sirena_lwm2m_find_instance(record->object_id, record->instance_id,
+                                        &instance);
+        if (rc != 0) {
+            definition = find_object_definition(record->object_id);
+            if (definition == NULL) {
+                return -ENOENT;
+            }
+            if (record->object_id == SIRENA_LWM2M_SECURITY_OBJECT_ID &&
+                record->instance_id >= CONFIG_SIRENA_LWM2M_SECURITY_INSTANCES) {
+                return -ENOMEM;
+            }
+            if (record->object_id == SIRENA_LWM2M_SERVER_OBJECT_ID &&
+                record->instance_id >= CONFIG_SIRENA_LWM2M_SERVER_INSTANCES) {
+                return -ENOMEM;
+            }
+            rc = create_object_instance(record->object_id, record->instance_id);
+            if (rc != 0) {
+                return rc;
+            }
+        }
+
+        rc = sirena_lwm2m_find_resource(record->object_id, record->instance_id,
+                                        record->resource_id, &resource);
+        if (rc != 0 || resource == NULL || resource->write == NULL) {
+            skip_count++;
+            continue;
+        }
+
+        if (resource->type != record->value->type) {
+            return -EINVAL;
+        }
+
+        rc = sirena_lwm2m_set_bootstrap(record->object_id, record->instance_id,
+                                        record->resource_id, buffer, length);
+        if (rc != 0) {
+            return rc;
+        }
+
+        if (record->object_id == SIRENA_LWM2M_SECURITY_OBJECT_ID &&
+            record->instance_id < CONFIG_SIRENA_LWM2M_SECURITY_INSTANCES) {
+            if (record->resource_id == SIRENA_LWM2M_SECURITY_BOOTSTRAP_RESOURCE) {
+                security_state[record->instance_id] = SIRENA_LWM2M_SECURITY_WRITE_FLAGGED;
+            } else if (security_state[record->instance_id] == 0U) {
+                security_state[record->instance_id] = SIRENA_LWM2M_SECURITY_WRITE_PENDING;
+            }
+        }
+    }
+
+    for (i = 0U; i < ARRAY_SIZE(security_state); ++i) {
+        if (security_state[i] == SIRENA_LWM2M_SECURITY_WRITE_PENDING) {
+            security_account_clear_bootstrap((uint16_t)i);
+        }
+    }
+
+    if (skipped != NULL) {
+        *skipped = skip_count;
+    }
+    return 0;
+}
+
+static bool security_instance_is_bootstrap_account(uint16_t instance_id)
+{
+    struct sirena_lwm2m_instance *instance = NULL;
+    struct sirena_lwm2m_resource_entry *entry;
+
+    if (sirena_lwm2m_find_instance(SIRENA_LWM2M_SECURITY_OBJECT_ID, instance_id, &instance) != 0) {
+        return false;
+    }
+
+    entry = security_instance_find_resource(instance_id, SIRENA_LWM2M_SECURITY_BOOTSTRAP_RESOURCE);
+    if (entry == NULL) {
+        return false;
+    }
+
+    return entry->boolean;
+}
+
+int sirena_lwm2m_bootstrap_delete(uint16_t object_id, uint16_t instance_id)
+{
+    if (object_id == SIRENA_LWM2M_DEVICE_OBJECT_ID) {
+        return -ENOTSUP;
+    }
+
+    if (object_id == SIRENA_LWM2M_SECURITY_OBJECT_ID &&
+        security_instance_is_bootstrap_account(instance_id)) {
+        return -ENOTSUP;
+    }
+
+    return sirena_lwm2m_delete_object_instance(object_id, instance_id);
+}
+
+struct bootstrap_delete_context {
+    uint16_t object_id;
+    size_t visited;
+};
+
+static int bootstrap_delete_visitor(uint16_t object_id, uint16_t instance_id, void *user_data)
+{
+    struct bootstrap_delete_context *context = user_data;
+    int rc;
+
+    if (object_id != context->object_id) {
+        return 0;
+    }
+
+    context->visited++;
+
+    if (object_id == SIRENA_LWM2M_SECURITY_OBJECT_ID &&
+        security_instance_is_bootstrap_account(instance_id)) {
+        return 0;
+    }
+
+    rc = sirena_lwm2m_bootstrap_delete(object_id, instance_id);
+    if (rc != 0 && rc != -ENOENT) {
+        return rc;
+    }
+
+    return 0;
+}
+
+int sirena_lwm2m_bootstrap_delete_object(uint16_t object_id)
+{
+    struct bootstrap_delete_context context = {
+        .object_id = object_id,
+        .visited = 0U,
+    };
+    int rc;
+
+    if (object_id == SIRENA_LWM2M_DEVICE_OBJECT_ID) {
+        return -ENOTSUP;
+    }
+
+    rc = sirena_lwm2m_foreach_instance(bootstrap_delete_visitor, &context);
+    if (rc != 0) {
+        return rc;
+    }
+
+    if (context.visited == 0U) {
+        return -ENOENT;
+    }
+
+    return 0;
+}
+#endif
+
+uint16_t sirena_lwm2m_objects_active_security_instance(void)
+{
+    return active_security_instance;
+}
+
+uint16_t sirena_lwm2m_objects_active_server_instance(void)
+{
+    return active_server_instance;
+}
+
+int sirena_lwm2m_objects_set_active_account(uint16_t security_instance,
+                                           uint16_t server_instance)
+{
+    active_security_instance = security_instance;
+    active_server_instance = server_instance;
+
+    return 0;
+}
+
+int sirena_lwm2m_objects_select_management_account(uint16_t *security_instance,
+                                                  uint16_t *server_instance)
+{
+    size_t i;
+    uint16_t selected_security = 0U;
+    uint16_t selected_server = 0U;
+    bool found = false;
+
+    objects_ensure();
+
+    for (i = 0U; i < CONFIG_SIRENA_LWM2M_SECURITY_INSTANCES; ++i) {
+        bool bootstrap = false;
+        struct sirena_lwm2m_instance *server_instance_ptr = NULL;
+        int rc;
+
+        rc = sirena_lwm2m_get_boolean(SIRENA_LWM2M_SECURITY_OBJECT_ID,
+                                     (uint16_t)i, 1U, &bootstrap);
+        if (rc != 0) {
+            continue;
+        }
+
+        if (bootstrap) {
+            continue;
+        }
+
+        if (sirena_lwm2m_find_instance(SIRENA_LWM2M_SERVER_OBJECT_ID,
+                                       (uint16_t)i, &server_instance_ptr) != 0) {
+            continue;
+        }
+
+        {
+            char uri[CONFIG_SIRENA_LWM2M_SERVER_URI_MAX + 1U];
+            size_t length = sizeof(uri);
+
+            if (sirena_lwm2m_get_string(SIRENA_LWM2M_SECURITY_OBJECT_ID, (uint16_t)i,
+                                        SIRENA_LWM2M_SECURITY_URI_RESOURCE, uri, &length) != 0 ||
+                length == 0U) {
+                continue;
+            }
+        }
+
+        selected_security = (uint16_t)i;
+        selected_server = (uint16_t)i;
+        found = true;
+        break;
+    }
+
+    if (!found) {
+        return -ENOENT;
+    }
+
+    if (security_instance != NULL) {
+        *security_instance = selected_security;
+    }
+    if (server_instance != NULL) {
+        *server_instance = selected_server;
+    }
+
+    sirena_lwm2m_objects_set_active_account(selected_security,
+                                           selected_server);
+
+    return 0;
+}
+

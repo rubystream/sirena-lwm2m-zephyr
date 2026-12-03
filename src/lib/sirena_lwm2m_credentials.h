@@ -6,6 +6,8 @@
 
 int sirena_lwm2m_credentials_register_one(sec_tag_t tag);
 int sirena_lwm2m_credentials_register_mode(sec_tag_t tag, int64_t security_mode);
+int sirena_lwm2m_credentials_register_instance(sec_tag_t tag, int64_t security_mode,
+                                              uint16_t security_instance);
 void sirena_lwm2m_credentials_release(sec_tag_t tag);
 
 #define SIRENA_LWM2M_CREDENTIALS_REGISTER_1(tag) \

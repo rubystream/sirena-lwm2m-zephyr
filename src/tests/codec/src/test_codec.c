@@ -132,6 +132,54 @@ ZTEST(sirena_lwm2m_codec, test_json_contains_value)
     zassert_true(strstr(out,"42")!=NULL,"missing value");
 }
 
+ZTEST(sirena_lwm2m_codec, test_senml_json_decodes_the_typed_value_keys)
+{
+    struct sirena_lwm2m_senml_record records[3];
+    const char payload[] =
+        "[{\"n\":\"/0/0/0\",\"vs\":\"coap://192.168.0.1:5683\"},"
+        "{\"n\":\"/0/0/1\",\"vb\":false},"
+        "{\"n\":\"/0/0/2\",\"v\":3}]";
+    size_t count = ARRAY_SIZE(records);
+    int rc;
+
+    rc = sirena_lwm2m_codec_decode_senml_records(SIRENA_LWM2M_CF_SENML_JSON, payload,
+                                                  sizeof(payload) - 1U, records, &count);
+    zassert_equal(rc, 0, "the typed senml json payload was refused");
+    zassert_equal(count, 3U, "unexpected record count");
+
+    zassert_true(records[0].has_value, "the string record carries no value");
+    zassert_true(records[0].value_is_string, "the string record is not a string");
+    zassert_equal(records[0].value_length, 23U, "unexpected string length");
+    zassert_mem_equal(records[0].value, "coap://192.168.0.1:5683", 23, "unexpected string");
+
+    zassert_true(records[1].has_value, "the boolean record carries no value");
+    zassert_false(records[1].value_is_string, "the boolean record is a string");
+    zassert_equal(records[1].value_length, 5U, "unexpected boolean length");
+    zassert_mem_equal(records[1].value, "false", 5, "unexpected boolean");
+
+    zassert_true(records[2].has_value, "the integer record carries no value");
+    zassert_false(records[2].value_is_string, "the integer record is a string");
+    zassert_equal(records[2].value_length, 1U, "unexpected integer length");
+    zassert_mem_equal(records[2].value, "3", 1, "unexpected integer");
+}
+
+ZTEST(sirena_lwm2m_codec, test_senml_json_decodes_the_base64_opaque_value)
+{
+    struct sirena_lwm2m_senml_record records[1];
+    const char payload[] = "[{\"n\":\"/0/0/3\",\"vd\":\"AQIDBAU=\"}]";
+    const uint8_t expected[] = {0x01, 0x02, 0x03, 0x04, 0x05};
+    size_t count = ARRAY_SIZE(records);
+    int rc;
+
+    rc = sirena_lwm2m_codec_decode_senml_records(SIRENA_LWM2M_CF_SENML_JSON, payload,
+                                                  sizeof(payload) - 1U, records, &count);
+    zassert_equal(rc, 0, "the opaque senml json payload was refused");
+    zassert_equal(count, 1U, "unexpected record count");
+    zassert_true(records[0].has_value, "the opaque record carries no value");
+    zassert_equal(records[0].value_length, sizeof(expected), "unexpected opaque length");
+    zassert_mem_equal(records[0].value, expected, sizeof(expected), "unexpected opaque");
+}
+
 ZTEST(sirena_lwm2m_codec, test_malformed_and_dispatch)
 {
     char out[64];

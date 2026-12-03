@@ -1,6 +1,9 @@
 import json
+import time
 import urllib.error
 import urllib.request
+
+from servers.base import HarnessError
 
 
 def request(base_url, method, path, payload=None, timeout=20):
@@ -24,3 +27,16 @@ def request_json(base_url, method, path, payload=None, timeout=20):
     except ValueError:
         document = None
     return status, document, text
+
+
+def wait_for_health(base_url, timeout, message, path="/health"):
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        try:
+            status, _, _ = request_json(base_url, "GET", path)
+            if status == 200:
+                return
+        except OSError:
+            pass
+        time.sleep(0.5)
+    raise HarnessError(message)

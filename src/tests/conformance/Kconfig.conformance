@@ -60,4 +60,18 @@ config SIRENA_LWM2M_CONFORMANCE_COMMAND_TIMEOUT_MS
 	  The harness publishes telemetry and waits for the server to observe
 	  it, to write a resource and to execute a resource.
 
+config SIRENA_LWM2M_CONFORMANCE_BOOTSTRAP
+	bool "Bootstrap the harness before it registers"
+	default n
+	help
+	  The harness carries a bootstrap account, asks the module to run the
+	  bootstrap and registers with the account it received. It is the
+	  proof of the bootstrap of the Sirena tier.
+
+config SIRENA_LWM2M_CONFORMANCE_BOOTSTRAP_URI
+	string "URI of the bootstrap server the harness bootstraps with"
+	default "coap://192.168.0.1:5783"
+	help
+	  The URI of the bootstrap server of the platform.
+
 endmenu

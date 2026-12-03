@@ -7,11 +7,12 @@
 #include <sirena/lwm2m/objects.h>
 #include <zephyr/sys/util.h>
 #include <errno.h>
-#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #define SIRENA_LWM2M_PREFERRED_CONTENT_FORMAT CONFIG_SIRENA_LWM2M_PREFERRED_CONTENT_FORMAT
+#define SIRENA_LWM2M_SECURITY_OBJECT_ID 0U
+#define SIRENA_LWM2M_SERVER_OBJECT_ID 1U
 
 static uint8_t protocol_raw[CONFIG_SIRENA_LWM2M_PROTOCOL_VALUE_MAX];
 static struct sirena_lwm2m_codec_value protocol_values[CONFIG_SIRENA_LWM2M_CODEC_MAX_VALUES];
@@ -21,6 +22,11 @@ static struct sirena_lwm2m_senml_record protocol_composite_records[CONFIG_SIRENA
 static struct sirena_lwm2m_codec_value protocol_composite_status[CONFIG_SIRENA_LWM2M_CODEC_MAX_VALUES];
 static struct sirena_lwm2m_codec_value protocol_composite_values[CONFIG_SIRENA_LWM2M_CODEC_MAX_VALUES];
 static uint8_t protocol_composite_raw[CONFIG_SIRENA_LWM2M_CODEC_MAX_VALUES][CONFIG_SIRENA_LWM2M_PROTOCOL_VALUE_MAX];
+#if IS_ENABLED(CONFIG_SIRENA_LWM2M_BOOTSTRAP)
+static struct sirena_lwm2m_senml_record protocol_bootstrap_records[CONFIG_SIRENA_LWM2M_CODEC_MAX_VALUES];
+static struct sirena_lwm2m_bootstrap_record protocol_bootstrap_entries[CONFIG_SIRENA_LWM2M_CODEC_MAX_VALUES];
+static struct sirena_lwm2m_value protocol_bootstrap_values[CONFIG_SIRENA_LWM2M_CODEC_MAX_VALUES];
+#endif
 
 static int protocol_value_from_resource(const struct sirena_lwm2m_resource *resource,
                                         const void *raw, size_t raw_length,
@@ -1268,3 +1274,188 @@ int sirena_lwm2m_notify_resource(uint16_t object_id, uint16_t instance_id,
 
     return sirena_lwm2m_engine_submit(SIRENA_LWM2M_ENGINE_OPERATION_NOTIFY, &notify);
 }
+
+#if IS_ENABLED(CONFIG_SIRENA_LWM2M_BOOTSTRAP)
+static void protocol_bootstrap_value(const struct sirena_lwm2m_codec_value *codec,
+                                     struct sirena_lwm2m_value *value)
+{
+    memset(value, 0, sizeof(*value));
+    value->type = codec->type;
+
+    switch (codec->type) {
+    case SIRENA_LWM2M_VALUE_BOOLEAN:
+        value->data.boolean = codec->data.boolean;
+        break;
+    case SIRENA_LWM2M_VALUE_INTEGER:
+        value->data.integer = codec->data.integer;
+        break;
+    case SIRENA_LWM2M_VALUE_UNSIGNED:
+        value->data.unsigned_integer = codec->data.unsigned_integer;
+        break;
+    case SIRENA_LWM2M_VALUE_FLOAT:
+        value->data.floating_point = codec->data.floating_point;
+        break;
+    case SIRENA_LWM2M_VALUE_STRING:
+        value->data.string.value = codec->data.string.value;
+        value->data.string.length = codec->data.string.length;
+        break;
+    case SIRENA_LWM2M_VALUE_OPAQUE:
+        value->data.opaque.value = codec->data.opaque.value;
+        value->data.opaque.length = codec->data.opaque.length;
+        break;
+    case SIRENA_LWM2M_VALUE_OBJECT_LINK:
+        value->data.object_link.object_id = codec->data.object_link.object_id;
+        value->data.object_link.instance_id = codec->data.object_link.instance_id;
+        break;
+    default:
+        break;
+    }
+}
+
+int sirena_lwm2m_protocol_bootstrap_write(uint16_t object_id, uint16_t instance_id,
+                                          uint16_t resource_id, bool has_resource,
+                                          uint16_t content_format, const void *payload,
+                                          size_t payload_length, size_t *skipped)
+{
+    size_t record_count = 0U;
+    size_t entry_count = 0U;
+    size_t local_skipped = 0U;
+    size_t applied_skipped = 0U;
+    int rc;
+
+    if (payload == NULL || payload_length == 0U) {
+        return -EINVAL;
+    }
+
+    if (content_format == SIRENA_LWM2M_CF_SENML_JSON ||
+        content_format == SIRENA_LWM2M_CF_SENML_CBOR) {
+        record_count = ARRAY_SIZE(protocol_bootstrap_records);
+        rc = sirena_lwm2m_codec_decode_senml_records(content_format, payload, payload_length,
+                                                      protocol_bootstrap_records, &record_count);
+        if (rc != 0) {
+            return -EINVAL;
+        }
+
+        for (size_t i = 0U; i < record_count; ++i) {
+            struct sirena_lwm2m_resource *resource = NULL;
+            struct sirena_lwm2m_codec_value codec_value;
+            char target[SIRENA_LWM2M_COMPOSITE_PATH_MAX];
+            const char *path = protocol_bootstrap_records[i].path;
+            uint16_t target_object = object_id;
+            uint16_t target_instance = instance_id;
+            uint16_t target_resource = resource_id;
+
+            if (!protocol_bootstrap_records[i].has_value) {
+                local_skipped++;
+                continue;
+            }
+
+            if (path[0] != '/') {
+                int written = snprintf(target, sizeof(target), "/%u/%u/%s", object_id,
+                                       instance_id, path);
+
+                if (written < 0 || (size_t)written >= sizeof(target)) {
+                    local_skipped++;
+                    continue;
+                }
+
+                path = target;
+            }
+
+            {
+                int64_t path_status = protocol_path_status(path, &target_object,
+                                                           &target_instance, &target_resource);
+
+                if (path_status == 400) {
+                    return -EINVAL;
+                }
+
+                if (path_status != 0) {
+                    local_skipped++;
+                    continue;
+                }
+            }
+
+            if (target_object != SIRENA_LWM2M_SECURITY_OBJECT_ID &&
+                target_object != SIRENA_LWM2M_SERVER_OBJECT_ID) {
+                local_skipped++;
+                continue;
+            }
+
+            rc = sirena_lwm2m_objects_ensure_instance(target_object, target_instance);
+            if (rc == -ENOMEM) {
+                return -ENOMEM;
+            }
+
+            if (rc != 0) {
+                local_skipped++;
+                continue;
+            }
+
+            if (sirena_lwm2m_find_resource(target_object, target_instance, target_resource,
+                                            &resource) != 0) {
+                local_skipped++;
+                continue;
+            }
+
+            rc = protocol_value_from_text(resource->type, protocol_bootstrap_records[i].value,
+                                          protocol_bootstrap_records[i].value_length,
+                                          protocol_bootstrap_records[i].value_is_string,
+                                          &codec_value);
+            if (rc != 0) {
+                local_skipped++;
+                continue;
+            }
+
+            protocol_bootstrap_value(&codec_value, &protocol_bootstrap_values[entry_count]);
+            protocol_bootstrap_entries[entry_count].object_id = target_object;
+            protocol_bootstrap_entries[entry_count].instance_id = target_instance;
+            protocol_bootstrap_entries[entry_count].resource_id = target_resource;
+            protocol_bootstrap_entries[entry_count].value = &protocol_bootstrap_values[entry_count];
+            entry_count++;
+        }
+    } else {
+        struct sirena_lwm2m_resource *resource = NULL;
+        struct sirena_lwm2m_codec_value codec_value;
+        size_t value_count = 1U;
+
+        if (!has_resource) {
+            return -EINVAL;
+        }
+
+        rc = sirena_lwm2m_objects_ensure_instance(object_id, instance_id);
+        if (rc != 0) {
+            return rc;
+        }
+
+        rc = sirena_lwm2m_find_resource(object_id, instance_id, resource_id, &resource);
+        if (rc != 0) {
+            return -ENOENT;
+        }
+
+        rc = sirena_lwm2m_codec_decode(content_format, resource->type, payload, payload_length,
+                                        &codec_value, &value_count);
+        if (rc != 0 || value_count != 1U) {
+            return -EINVAL;
+        }
+
+        protocol_bootstrap_value(&codec_value, &protocol_bootstrap_values[0]);
+        protocol_bootstrap_entries[0].object_id = object_id;
+        protocol_bootstrap_entries[0].instance_id = instance_id;
+        protocol_bootstrap_entries[0].resource_id = resource_id;
+        protocol_bootstrap_entries[0].value = &protocol_bootstrap_values[0];
+        entry_count = 1U;
+    }
+
+    rc = sirena_lwm2m_bootstrap_write(protocol_bootstrap_entries, entry_count, &applied_skipped);
+    if (rc != 0) {
+        return rc;
+    }
+
+    if (skipped != NULL) {
+        *skipped = local_skipped + applied_skipped;
+    }
+
+    return 0;
+}
+#endif

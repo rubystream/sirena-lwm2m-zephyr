@@ -22,4 +22,8 @@ int sirena_lwm2m_transport_set_endpoint_name(const char *name);
 const char *sirena_lwm2m_transport_endpoint_name(void);
 int sirena_lwm2m_transport_start(void);
 
+#if IS_ENABLED(CONFIG_SIRENA_LWM2M_BOOTSTRAP)
+#include <sirena/lwm2m/bootstrap.h>
+int sirena_lwm2m_transport_bootstrap(struct sirena_lwm2m_bootstrap_result *result);
+#endif
 #endif

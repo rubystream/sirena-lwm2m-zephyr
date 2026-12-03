@@ -2,6 +2,8 @@
 #define SIRENA_LWM2M_OBJECTS_H
 
 #include <sirena/lwm2m/object_registry.h>
+#include <zephyr/sys/util.h>
+#include <sirena/lwm2m/protocol.h>
 #include <stdint.h>
 #include <stddef.h>
 #include <stdbool.h>
@@ -67,6 +69,7 @@ int sirena_lwm2m_objects_init(void);
 int sirena_lwm2m_create_object_instance(uint16_t object_id, uint16_t instance_id);
 int sirena_lwm2m_object_create_instance(uint16_t object_id, uint16_t instance_id);
 int sirena_lwm2m_objects_create_instance(uint16_t object_id, uint16_t instance_id);
+int sirena_lwm2m_objects_ensure_instance(uint16_t object_id, uint16_t instance_id);
 int sirena_lwm2m_delete_object_instance(uint16_t object_id, uint16_t instance_id);
 int sirena_lwm2m_object_delete_instance(uint16_t object_id, uint16_t instance_id);
 int sirena_lwm2m_objects_delete_instance(uint16_t object_id, uint16_t instance_id);
@@ -103,5 +106,29 @@ int sirena_lwm2m_set_execute_handler(sirena_lwm2m_execute_handler_t handler,
                                      void *user_data);
 
 int sirena_lwm2m_provision(const struct sirena_lwm2m_provisioning *provisioning);
+
+uint16_t sirena_lwm2m_objects_active_security_instance(void);
+uint16_t sirena_lwm2m_objects_active_server_instance(void);
+int sirena_lwm2m_objects_set_active_account(uint16_t security_instance, uint16_t server_instance);
+int sirena_lwm2m_objects_select_management_account(uint16_t *security_instance, uint16_t *server_instance);
+
+#if IS_ENABLED(CONFIG_SIRENA_LWM2M_BOOTSTRAP)
+struct sirena_lwm2m_bootstrap_record {
+    uint16_t object_id;
+    uint16_t instance_id;
+    uint16_t resource_id;
+    const struct sirena_lwm2m_value *value;
+};
+
+int sirena_lwm2m_bootstrap_write(const struct sirena_lwm2m_bootstrap_record *records,
+                                 size_t count, size_t *skipped);
+
+int sirena_lwm2m_bootstrap_delete(uint16_t object_id, uint16_t instance_id);
+int sirena_lwm2m_bootstrap_delete_object(uint16_t object_id);
+#endif
+
+int sirena_lwm2m_provision_instance(const struct sirena_lwm2m_provisioning *provisioning,
+                                   uint16_t instance_id, bool bootstrap);
+int sirena_lwm2m_erase_account(uint16_t security_instance);
 
 #endif

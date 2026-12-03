@@ -1,6 +1,9 @@
 #include "sirena_lwm2m_bindings.h"
 #include "sirena_lwm2m_coap_endpoint.h"
 #include "sirena_lwm2m_exchange.h"
+#if IS_ENABLED(CONFIG_SIRENA_LWM2M_BOOTSTRAP)
+#include "sirena_lwm2m_bootstrap.h"
+#endif
 #include <sirena/lwm2m/coap.h>
 #include <sirena/lwm2m/engine.h>
 #include <sirena/lwm2m/objects.h>
@@ -46,7 +49,7 @@ static int security_mode_check(void)
     int64_t mode;
     int rc;
 
-    rc = sirena_lwm2m_get_integer(SIRENA_LWM2M_SECURITY_OBJECT_ID, 0U,
+    rc = sirena_lwm2m_get_integer(SIRENA_LWM2M_SECURITY_OBJECT_ID, sirena_lwm2m_objects_active_security_instance(),
                                   SIRENA_LWM2M_SECURITY_MODE_RESOURCE, &mode);
     if (rc != 0) {
         return rc;
@@ -191,6 +194,50 @@ int sirena_lwm2m_coap_set_endpoint_name(const char *name)
 {
     return sirena_lwm2m_transport_set_endpoint_name(name);
 }
+
+#if IS_ENABLED(CONFIG_SIRENA_LWM2M_BOOTSTRAP)
+int sirena_lwm2m_coap_bootstrap(const struct net_sockaddr_storage *address, const char *path,
+                                uint16_t security_instance)
+{
+    int64_t deadline;
+    int64_t mode;
+    int rc;
+
+    if (!transport_started) {
+        rc = sirena_lwm2m_coap_start_engine();
+        if (rc != 0) {
+            return rc;
+        }
+    }
+
+    rc = sirena_lwm2m_get_integer(SIRENA_LWM2M_SECURITY_OBJECT_ID, security_instance,
+                                  SIRENA_LWM2M_SECURITY_MODE_RESOURCE, &mode);
+    if (rc != 0) {
+        return rc;
+    }
+
+    if (mode != SIRENA_LWM2M_SECURITY_MODE_NOSEC) {
+        return -ENOTSUP;
+    }
+
+    rc = sirena_lwm2m_exchange_request_to(address, path, COAP_METHOD_POST, false, 0U, NULL, 0U,
+                                           NULL, 0U);
+    if (rc != 0) {
+        return rc;
+    }
+
+    deadline = k_uptime_get() + CONFIG_SIRENA_LWM2M_BOOTSTRAP_STEP_TIMEOUT_MS;
+    while (!sirena_lwm2m_bootstrap_sequence_done()) {
+        if (k_uptime_get() >= deadline) {
+            return -ETIMEDOUT;
+        }
+
+        (void)coap_poll(CONFIG_SIRENA_LWM2M_BOOTSTRAP_POLL_INTERVAL_MS);
+    }
+
+    return 0;
+}
+#endif
 
 int sirena_lwm2m_coap_start_engine(void)
 {
