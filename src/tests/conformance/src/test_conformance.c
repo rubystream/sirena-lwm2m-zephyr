@@ -12,6 +12,8 @@
 #include <string.h>
 
 #define HARNESS_OBJECT_ID 3U
+#define HARNESS_SECURITY_OBJECT_ID 0U
+#define HARNESS_SECURITY_BOOTSTRAP_RESOURCE 1U
 #define HARNESS_INSTANCE_ID 0U
 #define HARNESS_MANUFACTURER_RESOURCE_ID 0U
 #define HARNESS_MODEL_RESOURCE_ID 1U
@@ -234,7 +236,7 @@ static int harness_prepare(void)
 
         bootstrap_account.server_uri = CONFIG_SIRENA_LWM2M_CONFORMANCE_BOOTSTRAP_URI;
 
-        rc = sirena_lwm2m_provision_instance(&bootstrap_account, 0U, true);
+        rc = sirena_lwm2m_provision_instance(&bootstrap_account, 1U, true);
     }
 #else
     rc = sirena_lwm2m_provision(&provisioning);
@@ -390,6 +392,7 @@ ZTEST(sirena_lwm2m_conformance, test_the_client_registers_publishes_telemetry_an
 #if IS_ENABLED(CONFIG_SIRENA_LWM2M_CONFORMANCE_BOOTSTRAP)
 	{
 		struct sirena_lwm2m_bootstrap_result result;
+		bool bootstrap = false;
 
 		printk("sirena lwm2m conformance harness: bootstrapping with %s as %s\n",
 		       CONFIG_SIRENA_LWM2M_CONFORMANCE_BOOTSTRAP_URI,
@@ -397,10 +400,22 @@ ZTEST(sirena_lwm2m_conformance, test_the_client_registers_publishes_telemetry_an
 
 		rc = sirena_lwm2m_bootstrap(&result);
 		zassert_equal(rc, 0, "the bootstrap failed: %d", rc);
-		zassert_equal(result.security_instance, 1U, "unexpected security instance");
-		zassert_equal(result.server_instance, 1U, "unexpected server instance");
+		zassert_equal(result.security_instance, 0U, "unexpected security instance");
+		zassert_equal(result.server_instance, 0U, "unexpected server instance");
 
 		printk("sirena lwm2m conformance harness: bootstrapped\n");
+
+		rc = sirena_lwm2m_get_boolean(HARNESS_SECURITY_OBJECT_ID, 1U,
+					      HARNESS_SECURITY_BOOTSTRAP_RESOURCE, &bootstrap);
+		zassert_equal(rc, 0, "the bootstrap account read failed: %d", rc);
+		zassert_true(bootstrap, "the bootstrap account did not survive the bootstrap delete");
+
+		printk("sirena lwm2m conformance harness: the bootstrap account survived the delete\n");
+
+		rc = sirena_lwm2m_erase_account(1U);
+		zassert_equal(rc, 0, "the erase of the bootstrap account failed: %d", rc);
+
+		printk("sirena lwm2m conformance harness: erased the bootstrap account\n");
 	}
 #endif
 
