@@ -1209,6 +1209,70 @@ ZTEST(sirena_lwm2m_dtls, test_bootstrap_uses_the_credentials_of_the_bootstrap_ac
 	zassert_equal(dtls_bootstrap_rc, 0, "the bootstrap failed: %d", dtls_bootstrap_rc);
 }
 
+ZTEST(sirena_lwm2m_dtls, test_the_bootstrap_account_survives_until_the_application_erases_it)
+{
+	struct sirena_lwm2m_provisioning provisioning = {
+		.server_uri = dtls_uri,
+		.security_mode = SIRENA_LWM2M_SECURITY_MODE_PSK,
+		.identity = PEER_PSK_IDENTITY,
+		.identity_length = sizeof(PEER_PSK_IDENTITY) - 1U,
+		.secret_key = PEER_PSK_KEY,
+		.secret_key_length = sizeof(PEER_PSK_KEY) - 1U,
+		.short_server_id = 1U,
+		.lifetime = PEER_LIFETIME,
+		.binding = "U",
+	};
+	struct sirena_lwm2m_bootstrap_result result;
+	uint8_t material[32];
+	struct k_thread bootstrap_worker;
+	char payload[512];
+	size_t length;
+	int written;
+	int rc;
+
+	rc = sirena_lwm2m_provision_instance(&provisioning, 0U, true);
+	zassert_equal(rc, 0, "the bootstrap account provisioning failed: %d", rc);
+
+	written = snprintf(payload, sizeof(payload),
+			   "[{\"bn\":\"/0/1/\",\"n\":\"0\",\"v\":\"%s\"},"
+			   "{\"bn\":\"/0/1/\",\"n\":\"2\",\"v\":0},"
+			   "{\"bn\":\"/0/1/\",\"n\":\"3\",\"v\":\"%s\"},"
+			   "{\"bn\":\"/0/1/\",\"n\":\"5\",\"v\":\"%s\"},"
+			   "{\"bn\":\"/1/1/\",\"n\":\"0\",\"v\":1},"
+			   "{\"bn\":\"/1/1/\",\"n\":\"1\",\"v\":%u}]",
+			   dtls_uri, PEER_PSK_IDENTITY, PEER_PSK_KEY, PEER_LIFETIME);
+	zassert_true(written > 0 && written < (int)sizeof(payload), "the payload build failed");
+
+	dtls_bootstrap_rc = -EINPROGRESS;
+	k_thread_create(&bootstrap_worker, dtls_bootstrap_stack, 2048, dtls_bootstrap_thread, NULL,
+			NULL, NULL, K_PRIO_PREEMPT(4), 0, K_NO_WAIT);
+
+	zassert_true(dtls_peer_wait_for_path("/bs", 10000), "the peer received no bootstrap request");
+
+	rc = dtls_peer_send_write("/0/1", SIRENA_LWM2M_CF_SENML_JSON, payload, (size_t)written);
+	zassert_equal(rc, 0, "the bootstrap write failed: %d", rc);
+
+	rc = dtls_peer_send_finish();
+	zassert_equal(rc, 0, "the bootstrap finish failed: %d", rc);
+
+	rc = k_thread_join(&bootstrap_worker, K_SECONDS(20));
+	zassert_equal(rc, 0, "the bootstrap did not finish");
+	zassert_equal(dtls_bootstrap_rc, 0, "the bootstrap failed: %d", dtls_bootstrap_rc);
+
+	length = sizeof(material);
+	rc = sirena_lwm2m_get_opaque(SECURITY_OBJECT_ID, 0U, 3U, material, &length);
+	zassert_equal(rc, 0, "the identity of the bootstrap account could not be read");
+	zassert_true(length > 0U, "the module erased the bootstrap account on its own");
+
+	rc = sirena_lwm2m_erase_account(0U);
+	zassert_equal(rc, 0, "the account erase failed: %d", rc);
+
+	length = sizeof(material);
+	rc = sirena_lwm2m_get_opaque(SECURITY_OBJECT_ID, 0U, 3U, material, &length);
+	zassert_equal(rc, 0, "the identity of the bootstrap account could not be read");
+	zassert_equal(length, 0U, "the erase left the credential material in place");
+}
+
 ZTEST(sirena_lwm2m_dtls, test_bootstrap_fails_without_the_credentials)
 {
 	struct sirena_lwm2m_provisioning provisioning = {

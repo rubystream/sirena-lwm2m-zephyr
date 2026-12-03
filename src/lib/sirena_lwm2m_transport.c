@@ -366,6 +366,11 @@ static int transport_dispatch(enum sirena_lwm2m_engine_operation operation, void
             return rc;
         }
 
+        rc = transport_start_selected();
+        if (rc != 0) {
+            return rc;
+        }
+
         rc = transport_ops != NULL ? transport_ops->register_client() : -ENOTSUP;
         if (rc == 0) {
             transport_registered = true;

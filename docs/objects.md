@@ -260,18 +260,86 @@ struct sirena_lwm2m_provisioning {
 };
 
 int sirena_lwm2m_provision(const struct sirena_lwm2m_provisioning *provisioning);
+int sirena_lwm2m_provision_instance(const struct sirena_lwm2m_provisioning *provisioning,
+                                   uint16_t instance_id, bool bootstrap);
+int sirena_lwm2m_erase_account(uint16_t security_instance);
 ```
 
 `sirena_lwm2m_provision()` fills Security (0) instance 0 and Server (1) instance 0.
 The short server id written to Security resource 10 and to Server resource 0 is
 the same value, so the Security instance pairs with the Server instance. Security
-modes 0 to 3 are supported; any other value is rejected with `-EINVAL`. There is
-no bootstrap field because bootstrap is excluded from this version, and Security
-resource 1 stays `false`.
+modes 0 to 3 are supported; any other value is rejected with `-EINVAL`.
 
 The provisioning writes through the typed setters, so it belongs to the engine
 context as well. The application calls it before it starts the transport, when
 the engine thread does not run yet.
+
+## The account store and the bootstrap contract
+
+The account store holds the accounts of the device in named instances. The
+Security (0) object and the Server (1) object have more than one instance each;
+`CONFIG_SIRENA_LWM2M_SECURITY_INSTANCES` and `CONFIG_SIRENA_LWM2M_SERVER_INSTANCES`
+bound how many, two each by default. The storage is static: the module keeps no
+heap and no file of its own, and it never persists an account.
+
+`sirena_lwm2m_provision_instance()` writes an account into the named instance
+and marks it with the bootstrap flag:
+
+- **the bootstrap flag** is Security resource 1. It is `true` for the account
+  the device uses to reach a bootstrap server and `false` for every other
+  account. The module picks the bootstrap account by that flag.
+- `sirena_lwm2m_provision()` is the shorthand for the first instance with the
+  bootstrap flag `false`.
+- the provisioning makes the account it wrote the account the client uses, so a
+  restored account is the account the device registers with.
+
+After a bootstrap the module selects the management account: the security
+instance whose bootstrap flag is `false` and that has a server instance with the
+same number. Nothing is hard-wired to an instance number.
+
+**The contract of the application.**
+
+1. The application provisions a bootstrap account with
+   `sirena_lwm2m_provision_instance()` and the bootstrap flag `true`, in the
+   instance it wants to use for it.
+2. The application calls `sirena_lwm2m_bootstrap()` of
+   `sirena/lwm2m/bootstrap.h`. The module sends the bootstrap request, answers
+   the steps of the server, selects the management account and registers with it.
+3. The result of the bootstrap carries the security instance and the server
+   instance of the account it produced, and the number of resources the write
+   skipped. **These two instance numbers and the material of the account are
+   what the application persists.** The module holds nothing.
+4. The application restores a persisted account with
+   `sirena_lwm2m_provision_instance()` into the instance it read it from, with
+   the bootstrap flag `false`. It then registers with it, without a bootstrap.
+5. The application calls `sirena_lwm2m_erase_account()` on the bootstrap
+   instance **once it has persisted what it needs**. The call empties that
+   instance: it removes the credential material — the identity (resource 3), the
+   trust anchor or the server public key (resource 4) and the secret key or the
+   private key (resource 5) — it clears the server URI (resource 0) and it
+   clears the bootstrap flag (resource 1), so the instance is no longer the
+   bootstrap account and it holds nothing that could authenticate. The
+   application remembers the instance number itself.
+
+**The constraints.**
+
+- The module never erases an account on its own. A silent destruction could
+  race with the persistence of the application, and the module holds no storage
+  of its own.
+- A failed bootstrap leaves the bootstrap account untouched, so the application
+  can retry with it. The retries inside one bootstrap call are bounded by
+  `CONFIG_SIRENA_LWM2M_BOOTSTRAP_RETRY_COUNT`.
+- An erased account cannot authenticate anywhere: the credential loader refuses
+  material of length zero with `-ENOENT`, and the management account selection
+  skips an instance that carries no server URI.
+- A device that bootstraps again needs a fresh bootstrap account, because the
+  old one is inert after the erase. The application provisions it in another
+  instance, which needs room in
+  `CONFIG_SIRENA_LWM2M_SECURITY_INSTANCES`.
+- The bootstrap is compiled out unless `CONFIG_SIRENA_LWM2M_BOOTSTRAP` is set;
+  a build without it carries none of the bootstrap code. The account store and
+  the instance-aware provisioning stay in every build, because the restore path
+  needs them.
 
 ## Firmware Update object (5)
 

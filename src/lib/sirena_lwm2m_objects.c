@@ -1057,6 +1057,49 @@ static int objects_ensure(void)
     return sirena_lwm2m_objects_init();
 }
 
+int sirena_lwm2m_erase_account(uint16_t security_instance)
+{
+    static const uint16_t credential_resources[] = {
+        SIRENA_LWM2M_SECURITY_IDENTITY_RESOURCE,
+        SIRENA_LWM2M_SECURITY_SERVER_PUBLIC_KEY_RESOURCE,
+        SIRENA_LWM2M_SECURITY_SECRET_KEY_RESOURCE,
+    };
+    size_t i;
+    int rc = 0;
+
+    if (security_instance >= CONFIG_SIRENA_LWM2M_SECURITY_INSTANCES) {
+        return -ENOMEM;
+    }
+
+    for (i = 0U; i < ARRAY_SIZE(credential_resources); ++i) {
+        int written = sirena_lwm2m_set_opaque(SIRENA_LWM2M_SECURITY_OBJECT_ID, security_instance,
+                                               credential_resources[i], NULL, 0U);
+
+        if (written != 0 && written != -ENOENT) {
+            rc = written;
+        }
+    }
+
+    {
+        int written = sirena_lwm2m_set_string(SIRENA_LWM2M_SECURITY_OBJECT_ID, security_instance,
+                                               SIRENA_LWM2M_SECURITY_URI_RESOURCE, "");
+
+        if (written != 0 && written != -ENOENT) {
+            rc = written;
+        }
+    }
+
+    for (i = 0U; i < ARRAY_SIZE(security_instance_resources[security_instance]); ++i) {
+        if (security_instance_resources[security_instance][i].id ==
+            SIRENA_LWM2M_SECURITY_BOOTSTRAP_RESOURCE) {
+            security_instance_resources[security_instance][i].boolean = false;
+            break;
+        }
+    }
+
+    return rc;
+}
+
 int sirena_lwm2m_provision_instance(const struct sirena_lwm2m_provisioning *provisioning,
                                        uint16_t instance_id, bool bootstrap)
 {
@@ -1432,6 +1475,17 @@ int sirena_lwm2m_objects_select_management_account(uint16_t *security_instance,
         if (sirena_lwm2m_find_instance(SIRENA_LWM2M_SERVER_OBJECT_ID,
                                        (uint16_t)i, &server_instance_ptr) != 0) {
             continue;
+        }
+
+        {
+            char uri[CONFIG_SIRENA_LWM2M_SERVER_URI_MAX + 1U];
+            size_t length = sizeof(uri);
+
+            if (sirena_lwm2m_get_string(SIRENA_LWM2M_SECURITY_OBJECT_ID, (uint16_t)i,
+                                        SIRENA_LWM2M_SECURITY_URI_RESOURCE, uri, &length) != 0 ||
+                length == 0U) {
+                continue;
+            }
         }
 
         selected_security = (uint16_t)i;

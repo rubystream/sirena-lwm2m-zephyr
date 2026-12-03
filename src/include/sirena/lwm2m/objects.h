@@ -129,5 +129,6 @@ int sirena_lwm2m_bootstrap_delete_object(uint16_t object_id);
 
 int sirena_lwm2m_provision_instance(const struct sirena_lwm2m_provisioning *provisioning,
                                    uint16_t instance_id, bool bootstrap);
+int sirena_lwm2m_erase_account(uint16_t security_instance);
 
 #endif

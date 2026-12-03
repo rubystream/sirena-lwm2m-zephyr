@@ -752,4 +752,62 @@ ZTEST(sirena_lwm2m_objects, test_bootstrap_write_refuses_a_value_that_does_not_f
     zassert_equal(rc, -ENOMEM, "a value that does not fit the buffer was accepted");
 }
 
+ZTEST(sirena_lwm2m_objects, test_erase_account_removes_the_credential_material)
+{
+	struct sirena_lwm2m_provisioning provisioning = {
+		.server_uri = "coaps://127.0.0.1:5684",
+		.security_mode = SIRENA_LWM2M_SECURITY_MODE_PSK,
+		.identity = "identity",
+		.identity_length = 8U,
+		.secret_key = "0123456789abcdef",
+		.secret_key_length = 16U,
+		.short_server_id = 1U,
+		.lifetime = 300U,
+		.binding = "U",
+	};
+	uint8_t material[16];
+	size_t length;
+	int rc;
+
+	rc = sirena_lwm2m_provision_instance(&provisioning, 0U, true);
+	zassert_equal(rc, 0, "the account provisioning failed: %d", rc);
+
+	length = sizeof(material);
+	rc = sirena_lwm2m_get_opaque(SECURITY_OBJECT_ID, 0U, 5U, material, &length);
+	zassert_equal(rc, 0, "the secret key read failed");
+	zassert_equal(length, 16U, "unexpected secret key length");
+
+	rc = sirena_lwm2m_erase_account(0U);
+	zassert_equal(rc, 0, "the account erase failed: %d", rc);
+
+	length = sizeof(material);
+	rc = sirena_lwm2m_get_opaque(SECURITY_OBJECT_ID, 0U, 5U, material, &length);
+	zassert_equal(rc, 0, "the secret key read failed");
+	zassert_equal(length, 0U, "the secret key survived the erase");
+
+	length = sizeof(material);
+	rc = sirena_lwm2m_get_opaque(SECURITY_OBJECT_ID, 0U, 3U, material, &length);
+	zassert_equal(rc, 0, "the identity read failed");
+	zassert_equal(length, 0U, "the identity survived the erase");
+
+	length = sizeof(material);
+	rc = sirena_lwm2m_get_opaque(SECURITY_OBJECT_ID, 0U, 4U, material, &length);
+	zassert_equal(rc, 0, "the trust anchor read failed");
+	zassert_equal(length, 0U, "the trust anchor survived the erase");
+
+	{
+		char uri[64];
+		bool bootstrap = true;
+
+		length = sizeof(uri);
+		rc = sirena_lwm2m_get_string(SECURITY_OBJECT_ID, 0U, 0U, uri, &length);
+		zassert_equal(rc, 0, "the uri read failed");
+		zassert_equal(length, 0U, "the erase left the uri of the account");
+
+		rc = sirena_lwm2m_get_boolean(SECURITY_OBJECT_ID, 0U, 1U, &bootstrap);
+		zassert_equal(rc, 0, "the bootstrap flag read failed");
+		zassert_false(bootstrap, "the erased account is still the bootstrap account");
+	}
+}
+
 ZTEST_SUITE(sirena_lwm2m_objects, NULL, NULL, reset_module, NULL, NULL);
