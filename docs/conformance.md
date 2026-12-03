@@ -233,6 +233,42 @@ configuration of the build, so a file of the tier that names another version
 fails the run instead of weakening the tier. It checks the version the server
 reports, so a server that shows another version fails the run as well.
 
+## The bootstrap proof (Sirena tier)
+
+The Sirena tier proves the bootstrap against the platform bootstrap server. The
+server of the tier is the npm package `@sirena-lwm2m/server`, which carries
+both the management server and the bootstrap server: the `sirena` command
+serves the management interface on its CoAP port, the `sirena-bootstrap`
+command serves the bootstrap interface on the CoAP port of the bootstrap server
+(5783 by default) and its management REST API on another port (8090 by
+default).
+
+The harness gives the bootstrap server a profile for the endpoint of the test
+before it starts the client, with `PUT /api/profiles/<endpoint>` of the
+bootstrap REST API. The profile carries the security instance and the server
+instance the bootstrap server writes:
+
+```json
+{
+  "deleteTargets": ["/0", "/1"],
+  "securityInstances": [{"0": "<the server uri>", "1": false, "2": 3}],
+  "serverInstances": [{"0": 1, "1": 300, "7": "U"}]
+}
+```
+
+The client under test carries a bootstrap account, asks the module to run the
+bootstrap and registers with the account it received. The harness asserts the
+behaviour from the point of view of the servers: the bootstrap server resolved
+the profile of the endpoint and the session completed, and the management
+server shows the endpoint registered with the account the bootstrap wrote. The
+client asserts the same flow from its own side: the bootstrap succeeded, the
+account was selected and the registration that followed used it, and the
+process ends with the exit code zero.
+
+The Leshan tier does not prove the bootstrap: the Leshan server of the tier
+serves the management interface only, and the tier keeps proving what it
+proves today.
+
 ## Firmware update flow (Sirena tier only)
 
 The Sirena tier also proves the firmware update flow against the Sirena server:
