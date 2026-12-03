@@ -158,8 +158,8 @@ static struct sirena_lwm2m_resource_entry security_resources[] = {
 
 static struct sirena_lwm2m_resource_entry security_instance_resources[CONFIG_SIRENA_LWM2M_SECURITY_INSTANCES][ARRAY_SIZE(security_resources)];
 
-static struct sirena_lwm2m_resource_entry *security_instance_resource(uint16_t instance_id,
-                                                                     uint16_t resource_id)
+static struct sirena_lwm2m_resource_entry *security_instance_find_resource(uint16_t instance_id,
+                                                                          uint16_t resource_id)
 {
     size_t i;
 
@@ -174,6 +174,16 @@ static struct sirena_lwm2m_resource_entry *security_instance_resource(uint16_t i
     }
 
     return NULL;
+}
+
+static void security_instance_set_bootstrap(uint16_t instance_id, bool bootstrap)
+{
+    struct sirena_lwm2m_resource_entry *entry =
+        security_instance_find_resource(instance_id, SIRENA_LWM2M_SECURITY_BOOTSTRAP_RESOURCE);
+
+    if (entry != NULL) {
+        entry->boolean = bootstrap;
+    }
 }
 
 static struct sirena_lwm2m_resource_entry server_resources[] = {
@@ -1108,12 +1118,7 @@ int sirena_lwm2m_erase_account(uint16_t security_instance)
     }
 
     {
-        struct sirena_lwm2m_resource_entry *entry =
-            security_instance_resource(security_instance, SIRENA_LWM2M_SECURITY_BOOTSTRAP_RESOURCE);
-
-        if (entry != NULL) {
-            entry->boolean = false;
-        }
+        security_instance_set_bootstrap(security_instance, false);
     }
 
     return rc;
@@ -1162,12 +1167,7 @@ int sirena_lwm2m_provision_instance(const struct sirena_lwm2m_provisioning *prov
     }
 
     {
-        struct sirena_lwm2m_resource_entry *entry =
-            security_instance_resource(instance_id, SIRENA_LWM2M_SECURITY_BOOTSTRAP_RESOURCE);
-
-        if (entry != NULL) {
-            entry->boolean = bootstrap;
-        }
+        security_instance_set_bootstrap(instance_id, bootstrap);
     }
 
     if (provisioning->server_uri != NULL) {
@@ -1245,12 +1245,7 @@ int sirena_lwm2m_provision(const struct sirena_lwm2m_provisioning *provisioning)
 
 static void security_account_clear_bootstrap(uint16_t instance_id)
 {
-    struct sirena_lwm2m_resource_entry *entry =
-        security_instance_resource(instance_id, SIRENA_LWM2M_SECURITY_BOOTSTRAP_RESOURCE);
-
-    if (entry != NULL) {
-        entry->boolean = false;
-    }
+    security_instance_set_bootstrap(instance_id, false);
 }
 
 #if IS_ENABLED(CONFIG_SIRENA_LWM2M_BOOTSTRAP)
@@ -1391,7 +1386,7 @@ static bool security_instance_is_bootstrap_account(uint16_t instance_id)
         return false;
     }
 
-    entry = security_instance_resource(instance_id, SIRENA_LWM2M_SECURITY_BOOTSTRAP_RESOURCE);
+    entry = security_instance_find_resource(instance_id, SIRENA_LWM2M_SECURITY_BOOTSTRAP_RESOURCE);
     if (entry == NULL) {
         return false;
     }

@@ -424,6 +424,13 @@ ZTEST(sirena_lwm2m_conformance, test_the_client_registers_publishes_telemetry_an
 		printk("sirena lwm2m conformance harness: the received account carries the uri of the "
 		       "server\n");
 
+		zassert_equal(sirena_lwm2m_objects_active_security_instance(), result.security_instance,
+			      "the registration does not use the received security instance");
+		zassert_equal(sirena_lwm2m_objects_active_server_instance(), result.server_instance,
+			      "the registration does not use the received server instance");
+
+		printk("sirena lwm2m conformance harness: the registration uses the received account\n");
+
 		rc = sirena_lwm2m_erase_account(1U);
 		zassert_equal(rc, 0, "the erase of the bootstrap account failed: %d", rc);
 

@@ -2371,8 +2371,10 @@ static int senml_json_record(const char *buf, size_t len, size_t *pos, const cha
             }
 
             has_name = true;
-        } else if (strcmp(key, "v") == 0) {
-            if (buf[*pos] == '"') {
+        } else if (strcmp(key, "v") == 0 || strcmp(key, "vs") == 0) {
+            bool typed = strcmp(key, "vs") == 0;
+
+            if (typed || buf[*pos] == '"') {
                 bool invalid = false;
                 int rc = senml_json_read_text_value(buf, len, pos, value, &value_length,
                                                     &invalid);
@@ -2411,21 +2413,6 @@ static int senml_json_record(const char *buf, size_t len, size_t *pos, const cha
                     memcpy(value, buf + start, value_length);
                     value[value_length] = '\0';
                 }
-            }
-
-            has_value = true;
-        } else if (strcmp(key, "vs") == 0) {
-            bool invalid = false;
-            int rc = senml_json_read_text_value(buf, len, pos, value, &value_length, &invalid);
-
-            if (rc != 0) {
-                return rc;
-            }
-
-            if (invalid) {
-                value_invalid = true;
-            } else {
-                value_is_string = true;
             }
 
             has_value = true;

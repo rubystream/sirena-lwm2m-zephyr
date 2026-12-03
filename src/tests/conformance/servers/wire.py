@@ -13,14 +13,6 @@ COAP_METHODS = {1: "get", 2: "post", 3: "put", 4: "delete"}
 
 
 class BootstrapWire:
-    """The requests the bootstrap server sends to the client.
-
-    The observer reads the frames of the TAP device the client runs on and
-    keeps the CoAP requests that come from the CoAP port of the bootstrap
-    server. It is the record of the server: the steps of the sequence are the
-    requests the server sent.
-    """
-
     def __init__(self, interface, port):
         self.interface = interface
         self.port = port

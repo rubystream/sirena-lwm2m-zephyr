@@ -1,6 +1,7 @@
 from servers import api
 from servers.base import HarnessError
 
+BOOTSTRAP_COAP_PORT = 5783
 BOOTSTRAP_HTTP_URL = "http://127.0.0.1:8090"
 
 
