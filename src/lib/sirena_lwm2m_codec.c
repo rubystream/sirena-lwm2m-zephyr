@@ -2918,8 +2918,49 @@ static int senml_cbor_record(const uint8_t *buf, size_t len, size_t *pos, const 
     for (member = 0U; member < arg; member++) {
         char key[8];
 
-        if (senml_cbor_text(buf, len, pos, key, sizeof(key)) < 0) {
+        uint8_t key_major = 0U;
+        uint64_t key_arg = 0U;
+
+        if (read_cbor_head(buf, len, pos, &key_major, &key_arg) != 0) {
             return -EINVAL;
+        }
+
+        if (key_major == 3U) {
+            if (key_arg == 0U || key_arg >= sizeof(key)) {
+                return -EINVAL;
+            }
+
+            if (key_arg > (uint64_t)(len - *pos)) {
+                return -EINVAL;
+            }
+
+            memcpy(key, buf + *pos, (size_t)key_arg);
+            key[key_arg] = '\0';
+            *pos += (size_t)key_arg;
+        } else if (key_major == 0U) {
+            if (key_arg == 0U) {
+                strcpy(key, "n");
+            } else if (key_arg == 2U) {
+                strcpy(key, "v");
+            } else if (key_arg == 3U) {
+                strcpy(key, "vs");
+            } else if (key_arg == 4U) {
+                strcpy(key, "vb");
+            } else if (key_arg == 8U) {
+                strcpy(key, "vd");
+            } else {
+                key[0] = '\0';
+            }
+        } else if (key_major == 1U) {
+            long label = -(long)(key_arg + 1U);
+
+            if (label == -2) {
+                strcpy(key, "bn");
+            } else {
+                key[0] = '\0';
+            }
+        } else {
+            key[0] = '\0';
         }
 
         if (strcmp(key, "bn") == 0) {
@@ -2938,13 +2979,80 @@ static int senml_cbor_record(const uint8_t *buf, size_t len, size_t *pos, const 
             }
 
             has_name = true;
-        } else if (strcmp(key, "v") == 0) {
+        } else if (strcmp(key, "v") == 0 || strcmp(key, "vs") == 0) {
+            bool typed = strcmp(key, "vs") == 0;
             int rc = senml_cbor_value_text(buf, len, pos, value, &value_length, &value_is_string);
 
             if (rc == -ENOSPC) {
                 value_invalid = true;
             } else if (rc != 0) {
                 return rc;
+            }
+
+            if (typed) {
+                value_is_string = true;
+            }
+
+            has_value = true;
+        } else if (strcmp(key, "vb") == 0) {
+            int rc = senml_cbor_value_text(buf, len, pos, value, &value_length, &value_is_string);
+
+            if (rc == -ENOSPC) {
+                value_invalid = true;
+            } else if (rc != 0) {
+                return rc;
+            }
+
+            value_is_string = false;
+            has_value = true;
+        } else if (strcmp(key, "vd") == 0) {
+            uint8_t vd_major = 0U;
+            uint64_t vd_arg = 0U;
+            size_t decoded = 0U;
+            int rc;
+
+            if (read_cbor_head(buf, len, pos, &vd_major, &vd_arg) != 0) {
+                return -EINVAL;
+            }
+
+            if (vd_major == 2U) {
+                if (vd_arg >= SIRENA_LWM2M_COMPOSITE_VALUE_MAX) {
+                    value_invalid = true;
+                    value_length = 0U;
+                    value[0] = '\0';
+                    *pos += (size_t)vd_arg;
+                } else {
+                    if (*pos + (size_t)vd_arg > len) {
+                        return -EINVAL;
+                    }
+
+                    memcpy(value, buf + *pos, (size_t)vd_arg);
+                    value[vd_arg] = '\0';
+                    *pos += (size_t)vd_arg;
+                    value_length = (size_t)vd_arg;
+                    value_is_string = true;
+                }
+            } else if (vd_major == 3U) {
+                if (*pos + (size_t)vd_arg > len) {
+                    return -EINVAL;
+                }
+
+                rc = base64_decode((uint8_t *)value, SIRENA_LWM2M_COMPOSITE_VALUE_MAX,
+                                    &decoded, (const uint8_t *)(buf + *pos), (size_t)vd_arg);
+
+                *pos += (size_t)vd_arg;
+
+                if (rc != 0 || decoded >= SIRENA_LWM2M_COMPOSITE_VALUE_MAX) {
+                    value_invalid = true;
+                    value_length = 0U;
+                    value[0] = '\0';
+                } else {
+                    value[decoded] = '\0';
+                    value_length = decoded;
+                    value_is_string = true;
+                }
+            } else {
+                return -EINVAL;
             }
 
             has_value = true;
