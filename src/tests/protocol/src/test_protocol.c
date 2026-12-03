@@ -66,6 +66,7 @@ static struct peer_capture peer_capture;
 static struct net_sockaddr_storage peer_client_address;
 static net_socklen_t peer_client_address_length;
 static bool peer_registered;
+static char peer_registration_query[128];
 static char peer_register_payload[PEER_PAYLOAD_MAX];
 static size_t peer_register_payload_length;
 static uint16_t peer_port;
@@ -124,12 +125,31 @@ static int peer_register_post(struct coap_resource *resource, struct coap_packet
                               struct net_sockaddr *addr, net_socklen_t addr_len)
 {
     static const char *const location[] = { PEER_LOCATION, PEER_LOCATION_ID, NULL };
+    struct coap_option options[8];
     const uint8_t *payload;
     uint16_t payload_length = 0U;
+    size_t length = 0U;
+    int count;
+    int i;
 
     peer_registered = true;
     memcpy(&peer_client_address, addr, sizeof(peer_client_address));
     peer_client_address_length = addr_len;
+
+    peer_registration_query[0] = '\0';
+    count = coap_find_options(request, COAP_OPTION_URI_QUERY, options, 8);
+    for (i = 0; i < count && i < 8; ++i) {
+        int written = snprintf(peer_registration_query + length,
+                               sizeof(peer_registration_query) - length, "%s%.*s",
+                               length > 0U ? "&" : "", (int)options[i].len,
+                               (const char *)options[i].value);
+
+        if (written < 0 || (size_t)written >= sizeof(peer_registration_query) - length) {
+            break;
+        }
+
+        length += (size_t)written;
+    }
 
     payload = coap_packet_get_payload(request, &payload_length);
     if (payload != NULL && payload_length < sizeof(peer_register_payload)) {
@@ -3012,8 +3032,6 @@ ZTEST(sirena_lwm2m_protocol, test_a_restored_account_registers_without_a_bootstr
 }
 #endif
 
-#if IS_ENABLED(CONFIG_SIRENA_LWM2M_TEST_BOOTSTRAP_ROTATION)
-
 #if IS_ENABLED(CONFIG_SIRENA_LWM2M_BOOTSTRAP)
 static struct sirena_lwm2m_bootstrap_result bootstrap_result;
 static struct sirena_lwm2m_bootstrap_result second_result;
@@ -3264,6 +3282,8 @@ ZTEST(sirena_lwm2m_protocol, test_bootstrap_answers_every_step_of_the_sequence)
 	zassert_equal(bootstrap_result.server_instance, 1U, "unexpected server instance");
 }
 
+#endif
+
 #if IS_ENABLED(CONFIG_SIRENA_LWM2M_TEST_BOOTSTRAP_ROTATION)
 static int peer_bootstrap_round(struct sirena_lwm2m_bootstrap_result *result, uint32_t lifetime)
 {
@@ -3314,7 +3334,6 @@ static int peer_bootstrap_round(struct sirena_lwm2m_bootstrap_result *result, ui
 
 	return bootstrap_rc;
 }
-#endif
 
 ZTEST(sirena_lwm2m_protocol, test_a_device_that_bootstraps_again_replaces_its_management_account)
 {
@@ -3360,7 +3379,15 @@ ZTEST(sirena_lwm2m_protocol, test_a_device_that_bootstraps_again_replaces_its_ma
 
 	rc = sirena_lwm2m_get_integer(PEER_SERVER_OBJECT_ID, 1U, 1U, &lifetime);
 	zassert_equal(rc, 0, "the lifetime of the management account could not be read");
-	zassert_equal(lifetime, 600, "the second bootstrap did not replace the management account");
+	zassert_equal(lifetime, PEER_LIFETIME_UPDATED,
+		      "the second bootstrap did not replace the management account");
+
+	rc = sirena_lwm2m_transport_register();
+	zassert_equal(rc, 0, "the registration failed: %d", rc);
+	zassert_true(peer_registered, "the peer received no registration");
+	zassert_not_null(strstr(peer_registration_query, "lt=600"),
+			 "the registration does not carry the replaced account: %s",
+			 peer_registration_query);
 }
 #endif
 
@@ -3397,5 +3424,4 @@ ZTEST(sirena_lwm2m_protocol, test_bootstrap_step_timeout_is_bounded)
 	zassert_equal(rc, 0, "the bootstrap did not finish");
 	zassert_equal(bootstrap_rc, -ETIMEDOUT, "the step timeout was not reported");
 }
-#endif
 #endif
