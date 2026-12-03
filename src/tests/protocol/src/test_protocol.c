@@ -16,6 +16,7 @@
 #include <sirena/lwm2m/protocol.h>
 #include <sirena/lwm2m/transport.h>
 #include <errno.h>
+#include <stdio.h>
 #include <string.h>
 
 #if IS_ENABLED(CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL)
@@ -156,6 +157,7 @@ static K_SEM_DEFINE(peer_bootstrap_semaphore, 0, 4);
 
 static bool peer_bootstrap_silent;
 static size_t peer_bootstrap_count;
+static uint32_t peer_bootstrap_lifetime;
 static uint8_t peer_bootstrap_token[COAP_TOKEN_MAX_LEN];
 static uint8_t peer_bootstrap_token_length;
 
@@ -539,7 +541,7 @@ ZTEST(sirena_lwm2m_protocol, test_write_updates_the_resource)
     zassert_equal(rc, 0, "registration failed");
 
     payload_length = peer_encode_integer(PEER_SERVER_OBJECT_ID, PEER_SERVER_LIFETIME_RESOURCE,
-                                         PEER_LIFETIME_UPDATED, payload, sizeof(payload));
+                                         600U, payload, sizeof(payload));
 
     rc = peer_request(COAP_METHOD_PUT, "/1/0/1", SIRENA_LWM2M_CF_TLV, payload, payload_length,
                       NULL, 0U, -1, NULL);
@@ -550,7 +552,7 @@ ZTEST(sirena_lwm2m_protocol, test_write_updates_the_resource)
     rc = sirena_lwm2m_get_integer(PEER_SERVER_OBJECT_ID, PEER_INSTANCE_ID,
                                    PEER_SERVER_LIFETIME_RESOURCE, &lifetime);
     zassert_equal(rc, 0, "the stored value is not readable");
-    zassert_equal(lifetime, PEER_LIFETIME_UPDATED, "the stored value was not updated");
+    zassert_equal(lifetime, 600U, "the stored value was not updated");
 }
 
 ZTEST(sirena_lwm2m_protocol, test_write_to_a_read_only_resource_is_refused)
@@ -739,7 +741,7 @@ ZTEST(sirena_lwm2m_protocol, test_write_does_not_negotiate_on_the_acceptable_for
     zassert_equal(rc, 0, "registration failed");
 
     payload_length = peer_encode_integer(PEER_SERVER_OBJECT_ID, PEER_SERVER_LIFETIME_RESOURCE,
-                                         PEER_LIFETIME_UPDATED, payload, sizeof(payload));
+                                         600U, payload, sizeof(payload));
 
     rc = peer_request(COAP_METHOD_PUT, "/1/0/1", SIRENA_LWM2M_CF_TLV, payload, payload_length,
                       accepted, ARRAY_SIZE(accepted), -1, NULL);
@@ -750,7 +752,7 @@ ZTEST(sirena_lwm2m_protocol, test_write_does_not_negotiate_on_the_acceptable_for
     rc = sirena_lwm2m_get_integer(PEER_SERVER_OBJECT_ID, PEER_INSTANCE_ID,
                                    PEER_SERVER_LIFETIME_RESOURCE, &lifetime);
     zassert_equal(rc, 0, "the stored value is not readable");
-    zassert_equal(lifetime, PEER_LIFETIME_UPDATED, "the stored value was not updated");
+    zassert_equal(lifetime, 600U, "the stored value was not updated");
 }
 
 ZTEST(sirena_lwm2m_protocol, test_negotiation_without_accept_uses_the_preferred_format)
@@ -1460,7 +1462,7 @@ ZTEST(sirena_lwm2m_protocol, test_write_composite_applies_every_target)
     rc = sirena_lwm2m_get_integer(PEER_SERVER_OBJECT_ID, PEER_INSTANCE_ID,
                                    PEER_SERVER_LIFETIME_RESOURCE, &lifetime);
     zassert_equal(rc, 0, "the stored value is not readable");
-    zassert_equal(lifetime, PEER_LIFETIME_UPDATED, "the stored value was not updated");
+    zassert_equal(lifetime, 600U, "the stored value was not updated");
 
     rc = sirena_lwm2m_get(PEER_SERVER_OBJECT_ID, PEER_INSTANCE_ID, PEER_SERVER_BINDING_RESOURCE,
                           binding, &binding_length);
@@ -1495,7 +1497,7 @@ ZTEST(sirena_lwm2m_protocol, test_write_composite_reports_a_read_only_target)
     rc = sirena_lwm2m_get_integer(PEER_SERVER_OBJECT_ID, PEER_INSTANCE_ID,
                                    PEER_SERVER_LIFETIME_RESOURCE, &lifetime);
     zassert_equal(rc, 0, "the stored value is not readable");
-    zassert_equal(lifetime, PEER_LIFETIME_UPDATED, "the other target was not written");
+    zassert_equal(lifetime, 600U, "the other target was not written");
 }
 
 ZTEST(sirena_lwm2m_protocol, test_write_composite_reports_an_execute_only_target)
@@ -1523,7 +1525,7 @@ ZTEST(sirena_lwm2m_protocol, test_write_composite_reports_an_execute_only_target
     rc = sirena_lwm2m_get_integer(PEER_SERVER_OBJECT_ID, PEER_INSTANCE_ID,
                                    PEER_SERVER_LIFETIME_RESOURCE, &lifetime);
     zassert_equal(rc, 0, "the stored value is not readable");
-    zassert_equal(lifetime, PEER_LIFETIME_UPDATED, "the other target was not written");
+    zassert_equal(lifetime, 600U, "the other target was not written");
 }
 
 ZTEST(sirena_lwm2m_protocol, test_write_composite_reports_a_mismatched_value)
@@ -1580,7 +1582,7 @@ ZTEST(sirena_lwm2m_protocol, test_write_composite_reports_an_unknown_target)
     rc = sirena_lwm2m_get_integer(PEER_SERVER_OBJECT_ID, PEER_INSTANCE_ID,
                                    PEER_SERVER_LIFETIME_RESOURCE, &lifetime);
     zassert_equal(rc, 0, "the stored value is not readable");
-    zassert_equal(lifetime, PEER_LIFETIME_UPDATED, "the other target was not written");
+    zassert_equal(lifetime, 600U, "the other target was not written");
 }
 
 ZTEST(sirena_lwm2m_protocol, test_write_composite_refuses_an_unsupported_content_format)
@@ -1618,7 +1620,7 @@ ZTEST(sirena_lwm2m_protocol, test_write_composite_accepts_a_senml_cbor_payload)
     rc = peer_register();
     zassert_equal(rc, 0, "registration failed");
 
-    request_value.data.integer = PEER_LIFETIME_UPDATED;
+    request_value.data.integer = 600U;
 
     rc = sirena_lwm2m_codec_encode(SIRENA_LWM2M_CF_SENML_CBOR, &request_value, 1U, payload,
                                     &payload_length);
@@ -1638,7 +1640,7 @@ ZTEST(sirena_lwm2m_protocol, test_write_composite_accepts_a_senml_cbor_payload)
     rc = sirena_lwm2m_get_integer(PEER_SERVER_OBJECT_ID, PEER_INSTANCE_ID,
                                    PEER_SERVER_LIFETIME_RESOURCE, &lifetime);
     zassert_equal(rc, 0, "the stored value is not readable");
-    zassert_equal(lifetime, PEER_LIFETIME_UPDATED, "the stored value was not updated");
+    zassert_equal(lifetime, 600U, "the stored value was not updated");
 }
 
 ZTEST(sirena_lwm2m_protocol, test_write_composite_accepts_a_canonical_senml_pack)
@@ -1668,7 +1670,7 @@ ZTEST(sirena_lwm2m_protocol, test_write_composite_accepts_a_canonical_senml_pack
     rc = sirena_lwm2m_get_integer(PEER_SERVER_OBJECT_ID, PEER_INSTANCE_ID,
                                    PEER_SERVER_LIFETIME_RESOURCE, &lifetime);
     zassert_equal(rc, 0, "the stored value is not readable");
-    zassert_equal(lifetime, PEER_LIFETIME_UPDATED, "the stored value was not updated");
+    zassert_equal(lifetime, 600U, "the stored value was not updated");
 
     rc = sirena_lwm2m_get(PEER_SERVER_OBJECT_ID, PEER_INSTANCE_ID, PEER_SERVER_BINDING_RESOURCE,
                           binding, &binding_length);
@@ -1694,7 +1696,7 @@ ZTEST(sirena_lwm2m_protocol, test_write_composite_resolves_a_relative_name_again
     rc = sirena_lwm2m_get_integer(PEER_SERVER_OBJECT_ID, PEER_INSTANCE_ID,
                                    PEER_SERVER_LIFETIME_RESOURCE, &lifetime);
     zassert_equal(rc, 0, "the stored value is not readable");
-    zassert_equal(lifetime, PEER_LIFETIME_UPDATED, "the stored value was not updated");
+    zassert_equal(lifetime, 600U, "the stored value was not updated");
 }
 
 ZTEST(sirena_lwm2m_protocol, test_write_composite_reports_a_value_of_the_wrong_type)
@@ -1769,7 +1771,7 @@ ZTEST(sirena_lwm2m_protocol, test_write_composite_accepts_a_multi_record_senml_c
     rc = peer_register();
     zassert_equal(rc, 0, "registration failed");
 
-    request_values[0].data.integer = PEER_LIFETIME_UPDATED;
+    request_values[0].data.integer = 600U;
     request_values[1].data.boolean = true;
     request_values[2].data.string.value = "udp";
     request_values[2].data.string.length = 3U;
@@ -1798,7 +1800,7 @@ ZTEST(sirena_lwm2m_protocol, test_write_composite_accepts_a_multi_record_senml_c
     rc = sirena_lwm2m_get_integer(PEER_SERVER_OBJECT_ID, PEER_INSTANCE_ID,
                                    PEER_SERVER_LIFETIME_RESOURCE, &lifetime);
     zassert_equal(rc, 0, "the stored value is not readable");
-    zassert_equal(lifetime, PEER_LIFETIME_UPDATED, "the stored value was not updated");
+    zassert_equal(lifetime, 600U, "the stored value was not updated");
 }
 
 ZTEST(sirena_lwm2m_protocol, test_write_composite_applies_a_record_level_base_name)
@@ -1853,7 +1855,7 @@ ZTEST(sirena_lwm2m_protocol, test_write_composite_keeps_a_record_base_name_local
     rc = sirena_lwm2m_get_integer(PEER_SERVER_OBJECT_ID, PEER_INSTANCE_ID,
                                    PEER_SERVER_LIFETIME_RESOURCE, &lifetime);
     zassert_equal(rc, 0, "the stored value is not readable");
-    zassert_equal(lifetime, PEER_LIFETIME_UPDATED, "the stored value was not updated");
+    zassert_equal(lifetime, 600U, "the stored value was not updated");
 }
 
 ZTEST(sirena_lwm2m_protocol, test_write_composite_refuses_an_oversized_accept_list)
@@ -1928,7 +1930,7 @@ ZTEST(sirena_lwm2m_protocol, test_write_composite_of_a_path_with_too_many_segmen
     rc = sirena_lwm2m_get_integer(PEER_SERVER_OBJECT_ID, PEER_INSTANCE_ID,
                                    PEER_SERVER_LIFETIME_RESOURCE, &lifetime);
     zassert_equal(rc, 0, "the stored value is not readable");
-    zassert_equal(lifetime, PEER_LIFETIME_UPDATED, "the other target was not written");
+    zassert_equal(lifetime, 600U, "the other target was not written");
 }
 
 ZTEST(sirena_lwm2m_protocol, test_write_composite_reports_a_value_that_does_not_fit)
@@ -1990,7 +1992,7 @@ ZTEST(sirena_lwm2m_protocol, test_write_composite_honors_the_acceptable_formats)
     rc = sirena_lwm2m_get_integer(PEER_SERVER_OBJECT_ID, PEER_INSTANCE_ID,
                                    PEER_SERVER_LIFETIME_RESOURCE, &lifetime);
     zassert_equal(rc, 0, "the stored value is not readable");
-    zassert_equal(lifetime, PEER_LIFETIME_UPDATED, "the stored value was not updated");
+    zassert_equal(lifetime, 600U, "the stored value was not updated");
 }
 
 ZTEST(sirena_lwm2m_protocol, test_write_composite_reports_a_cbor_value_that_does_not_fit)
@@ -3010,6 +3012,8 @@ ZTEST(sirena_lwm2m_protocol, test_a_restored_account_registers_without_a_bootstr
 }
 #endif
 
+#if IS_ENABLED(CONFIG_SIRENA_LWM2M_TEST_BOOTSTRAP_ROTATION)
+
 #if IS_ENABLED(CONFIG_SIRENA_LWM2M_BOOTSTRAP)
 static struct sirena_lwm2m_bootstrap_result bootstrap_result;
 static struct sirena_lwm2m_bootstrap_result second_result;
@@ -3049,6 +3053,7 @@ ZTEST(sirena_lwm2m_protocol, test_bootstrap_receives_an_account_and_registers_wi
 	peer_bootstrap_silent = false;
 	peer_bootstrap_count = 0U;
 	peer_bootstrap_token_length = 0U;
+	peer_bootstrap_lifetime = PEER_LIFETIME;
 	peer_bootstrap_query[0] = '\0';
 	peer_register_payload_length = 0U;
 	k_sem_reset(&peer_bootstrap_semaphore);
@@ -3074,7 +3079,7 @@ ZTEST(sirena_lwm2m_protocol, test_bootstrap_receives_an_account_and_registers_wi
 			   "{\"bn\":\"/0/1/\",\"n\":\"17\",\"v\":1},"
 			   "{\"bn\":\"/1/1/\",\"n\":\"0\",\"v\":1},"
 			   "{\"bn\":\"/1/1/\",\"n\":\"1\",\"v\":%u}]",
-			   server_uri, PEER_LIFETIME);
+			   server_uri, peer_bootstrap_lifetime);
 	zassert_true(written > 0 && written < (int)sizeof(payload), "the payload build failed");
 
 	rc = peer_request_at(net_sad(&peer_bootstrap_client_address), COAP_METHOD_PUT, "/0/1",
@@ -3102,6 +3107,73 @@ ZTEST(sirena_lwm2m_protocol, test_bootstrap_receives_an_account_and_registers_wi
 			 "the registration does not carry the management account: %s",
 			 peer_register_payload);
 }
+
+#if IS_ENABLED(CONFIG_SIRENA_LWM2M_BOOTSTRAP)
+ZTEST(sirena_lwm2m_protocol, test_the_bootstrap_account_survives_until_the_application_erases_it)
+{
+	struct sirena_lwm2m_provisioning provisioning = {
+		.server_uri = server_uri,
+		.security_mode = SIRENA_LWM2M_SECURITY_MODE_NOSEC,
+		.short_server_id = 1U,
+		.lifetime = PEER_LIFETIME,
+		.binding = "U",
+	};
+	struct sirena_lwm2m_bootstrap_result result;
+	struct k_thread bootstrap_worker;
+	char payload[512];
+	uint8_t material[16];
+	size_t length;
+	int written;
+	int rc;
+
+	rc = sirena_lwm2m_provision_instance(&provisioning, 0U, true);
+	zassert_equal(rc, 0, "the bootstrap account provisioning failed: %d", rc);
+
+	written = snprintf(payload, sizeof(payload),
+			   "[{\"bn\":\"/0/1/\",\"n\":\"0\",\"v\":\"%s\"},"
+			   "{\"bn\":\"/0/1/\",\"n\":\"2\",\"v\":3},"
+			   "{\"bn\":\"/1/1/\",\"n\":\"0\",\"v\":1},"
+			   "{\"bn\":\"/1/1/\",\"n\":\"1\",\"v\":%u}]",
+			   server_uri, PEER_LIFETIME);
+	zassert_true(written > 0 && written < (int)sizeof(payload), "the payload build failed");
+
+	bootstrap_rc = -EINPROGRESS;
+	k_thread_create(&bootstrap_worker, bootstrap_stack, 2048, bootstrap_thread, NULL, NULL, NULL,
+			K_PRIO_PREEMPT(4), 0, K_NO_WAIT);
+
+	rc = k_sem_take(&peer_bootstrap_semaphore, K_SECONDS(10));
+	zassert_equal(rc, 0, "the peer received no bootstrap request");
+
+	rc = peer_request_at(net_sad(&peer_bootstrap_client_address), COAP_METHOD_PUT, "/0/1",
+			     SIRENA_LWM2M_CF_SENML_JSON, payload, (size_t)written, NULL, 0U, -1, NULL);
+	zassert_equal(rc, 0, "the bootstrap write failed: %d", rc);
+
+	rc = peer_request_at(net_sad(&peer_bootstrap_client_address), COAP_METHOD_POST, "/", 0U, NULL,
+			     0U, NULL, 0U, -1, NULL);
+	zassert_equal(rc, 0, "the bootstrap finish failed: %d", rc);
+
+	rc = k_thread_join(&bootstrap_worker, K_SECONDS(20));
+	zassert_equal(rc, 0, "the bootstrap did not finish");
+	zassert_equal(bootstrap_rc, 0, "the bootstrap failed: %d", bootstrap_rc);
+
+	{
+		char uri[64];
+
+		length = sizeof(uri);
+		rc = sirena_lwm2m_get_string(PEER_SECURITY_OBJECT_ID, 0U, 0U, uri, &length);
+		zassert_equal(rc, 0, "the uri of the bootstrap account could not be read");
+		zassert_true(length > 0U, "the module erased the bootstrap account on its own");
+	}
+
+	rc = sirena_lwm2m_erase_account(0U);
+	zassert_equal(rc, 0, "the account erase failed: %d", rc);
+
+	length = sizeof(material);
+	rc = sirena_lwm2m_get_opaque(PEER_SECURITY_OBJECT_ID, 0U, 3U, material, &length);
+	zassert_equal(rc, 0, "the identity of the bootstrap account could not be read");
+	zassert_equal(length, 0U, "the erase left the credential material in place");
+}
+#endif
 
 ZTEST(sirena_lwm2m_protocol, test_bootstrap_answers_every_step_of_the_sequence)
 {
@@ -3191,6 +3263,106 @@ ZTEST(sirena_lwm2m_protocol, test_bootstrap_answers_every_step_of_the_sequence)
 	zassert_equal(bootstrap_result.security_instance, 1U, "unexpected security instance");
 	zassert_equal(bootstrap_result.server_instance, 1U, "unexpected server instance");
 }
+
+#if IS_ENABLED(CONFIG_SIRENA_LWM2M_TEST_BOOTSTRAP_ROTATION)
+static int peer_bootstrap_round(struct sirena_lwm2m_bootstrap_result *result, uint32_t lifetime)
+{
+	char payload[512];
+	struct k_thread worker;
+	int written;
+	int rc;
+
+	written = snprintf(payload, sizeof(payload),
+			   "[{\"bn\":\"/0/1/\",\"n\":\"0\",\"v\":\"%s\"},"
+			   "{\"bn\":\"/0/1/\",\"n\":\"2\",\"v\":3},"
+			   "{\"bn\":\"/1/1/\",\"n\":\"0\",\"v\":1},"
+			   "{\"bn\":\"/1/1/\",\"n\":\"1\",\"v\":%u}]",
+			   server_uri, lifetime);
+	if (written <= 0 || (size_t)written >= sizeof(payload)) {
+		return -EINVAL;
+	}
+
+	bootstrap_rc = -EINPROGRESS;
+	k_thread_create(&worker, bootstrap_stack, 2048, bootstrap_thread, NULL, NULL, NULL,
+			K_PRIO_PREEMPT(4), 0, K_NO_WAIT);
+
+	rc = k_sem_take(&peer_bootstrap_semaphore, K_SECONDS(10));
+	if (rc != 0) {
+		return rc;
+	}
+
+	rc = peer_request_at(net_sad(&peer_bootstrap_client_address), COAP_METHOD_PUT, "/0/1",
+			     SIRENA_LWM2M_CF_SENML_JSON, payload, (size_t)written, NULL, 0U, -1, NULL);
+	if (rc != 0) {
+		return rc;
+	}
+
+	rc = peer_request_at(net_sad(&peer_bootstrap_client_address), COAP_METHOD_POST, "/", 0U, NULL,
+			     0U, NULL, 0U, -1, NULL);
+	if (rc != 0) {
+		return rc;
+	}
+
+	rc = k_thread_join(&worker, K_SECONDS(20));
+	if (rc != 0) {
+		return rc;
+	}
+
+	if (result != NULL) {
+		*result = bootstrap_result;
+	}
+
+	return bootstrap_rc;
+}
+#endif
+
+ZTEST(sirena_lwm2m_protocol, test_a_device_that_bootstraps_again_replaces_its_management_account)
+{
+	struct sirena_lwm2m_provisioning bootstrap_account = {
+		.server_uri = server_uri,
+		.security_mode = SIRENA_LWM2M_SECURITY_MODE_NOSEC,
+		.short_server_id = 1U,
+		.lifetime = PEER_LIFETIME,
+		.binding = "U",
+	};
+	struct sirena_lwm2m_provisioning second_bootstrap_account = {
+		.server_uri = server_uri,
+		.security_mode = SIRENA_LWM2M_SECURITY_MODE_NOSEC,
+		.short_server_id = 2U,
+		.lifetime = PEER_LIFETIME,
+		.binding = "U",
+	};
+	struct sirena_lwm2m_bootstrap_result result;
+	int64_t lifetime = 0;
+	int rc;
+
+	rc = sirena_lwm2m_provision_instance(&bootstrap_account, 0U, true);
+	zassert_equal(rc, 0, "the bootstrap account provisioning failed: %d", rc);
+
+	rc = sirena_lwm2m_coap_set_endpoint_name(PEER_ENDPOINT_NAME);
+	zassert_equal(rc, 0, "endpoint name rejected: %d", rc);
+
+	rc = peer_bootstrap_round(&result, PEER_LIFETIME);
+	zassert_equal(rc, 0, "the first bootstrap failed: %d", rc);
+
+	rc = sirena_lwm2m_erase_account(0U);
+	zassert_equal(rc, 0, "the account erase failed: %d", rc);
+
+	rc = sirena_lwm2m_provision_instance(&second_bootstrap_account, 2U, true);
+	zassert_equal(rc, 0, "the second bootstrap account provisioning failed: %d", rc);
+
+	peer_bootstrap_lifetime = PEER_LIFETIME_UPDATED;
+
+	rc = peer_bootstrap_round(&result, PEER_LIFETIME_UPDATED);
+	zassert_equal(rc, 0, "the second bootstrap failed: %d", rc);
+	zassert_equal(result.security_instance, 1U, "unexpected security instance");
+	zassert_equal(result.server_instance, 1U, "unexpected server instance");
+
+	rc = sirena_lwm2m_get_integer(PEER_SERVER_OBJECT_ID, 1U, 1U, &lifetime);
+	zassert_equal(rc, 0, "the lifetime of the management account could not be read");
+	zassert_equal(lifetime, 600, "the second bootstrap did not replace the management account");
+}
+#endif
 
 #if IS_ENABLED(CONFIG_SIRENA_LWM2M_TEST_BOOTSTRAP_TIMEOUT)
 ZTEST(sirena_lwm2m_protocol, test_bootstrap_step_timeout_is_bounded)

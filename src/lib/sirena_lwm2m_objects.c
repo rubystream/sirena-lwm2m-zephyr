@@ -1057,6 +1057,28 @@ static int objects_ensure(void)
     return sirena_lwm2m_objects_init();
 }
 
+int sirena_lwm2m_erase_account(uint16_t security_instance)
+{
+    static const uint16_t credential_resources[] = {
+        SIRENA_LWM2M_SECURITY_IDENTITY_RESOURCE,
+        SIRENA_LWM2M_SECURITY_SERVER_PUBLIC_KEY_RESOURCE,
+        SIRENA_LWM2M_SECURITY_SECRET_KEY_RESOURCE,
+    };
+    size_t i;
+    int rc = 0;
+
+    for (i = 0U; i < ARRAY_SIZE(credential_resources); ++i) {
+        int one = sirena_lwm2m_set_opaque(SIRENA_LWM2M_SECURITY_OBJECT_ID, security_instance,
+                                          credential_resources[i], NULL, 0U);
+
+        if (one != 0 && one != -ENOENT) {
+            rc = one;
+        }
+    }
+
+    return rc;
+}
+
 int sirena_lwm2m_provision_instance(const struct sirena_lwm2m_provisioning *provisioning,
                                        uint16_t instance_id, bool bootstrap)
 {
