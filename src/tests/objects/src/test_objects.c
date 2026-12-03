@@ -797,11 +797,16 @@ ZTEST(sirena_lwm2m_objects, test_erase_account_removes_the_credential_material)
 
 	{
 		char uri[64];
+		bool bootstrap = true;
 
 		length = sizeof(uri);
 		rc = sirena_lwm2m_get_string(SECURITY_OBJECT_ID, 0U, 0U, uri, &length);
 		zassert_equal(rc, 0, "the uri read failed");
 		zassert_true(length > 0U, "the erase removed the uri of the account");
+
+		rc = sirena_lwm2m_get_boolean(SECURITY_OBJECT_ID, 0U, 1U, &bootstrap);
+		zassert_equal(rc, 0, "the bootstrap flag read failed");
+		zassert_false(bootstrap, "the erased account is still the bootstrap account");
 	}
 }
 

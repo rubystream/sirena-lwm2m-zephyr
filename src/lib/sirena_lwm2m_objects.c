@@ -1067,12 +1067,24 @@ int sirena_lwm2m_erase_account(uint16_t security_instance)
     size_t i;
     int rc = 0;
 
-    for (i = 0U; i < ARRAY_SIZE(credential_resources); ++i) {
-        int one = sirena_lwm2m_set_opaque(SIRENA_LWM2M_SECURITY_OBJECT_ID, security_instance,
-                                          credential_resources[i], NULL, 0U);
+    if (security_instance >= CONFIG_SIRENA_LWM2M_SECURITY_INSTANCES) {
+        return -ENOMEM;
+    }
 
-        if (one != 0 && one != -ENOENT) {
-            rc = one;
+    for (i = 0U; i < ARRAY_SIZE(credential_resources); ++i) {
+        int written = sirena_lwm2m_set_opaque(SIRENA_LWM2M_SECURITY_OBJECT_ID, security_instance,
+                                               credential_resources[i], NULL, 0U);
+
+        if (written != 0 && written != -ENOENT) {
+            rc = written;
+        }
+    }
+
+    for (i = 0U; i < ARRAY_SIZE(security_instance_resources[security_instance]); ++i) {
+        if (security_instance_resources[security_instance][i].id ==
+            SIRENA_LWM2M_SECURITY_BOOTSTRAP_RESOURCE) {
+            security_instance_resources[security_instance][i].boolean = false;
+            break;
         }
     }
 
