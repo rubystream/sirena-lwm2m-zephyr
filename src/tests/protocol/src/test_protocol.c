@@ -561,7 +561,7 @@ ZTEST(sirena_lwm2m_protocol, test_write_updates_the_resource)
     zassert_equal(rc, 0, "registration failed");
 
     payload_length = peer_encode_integer(PEER_SERVER_OBJECT_ID, PEER_SERVER_LIFETIME_RESOURCE,
-                                         600U, payload, sizeof(payload));
+                                         PEER_LIFETIME_UPDATED, payload, sizeof(payload));
 
     rc = peer_request(COAP_METHOD_PUT, "/1/0/1", SIRENA_LWM2M_CF_TLV, payload, payload_length,
                       NULL, 0U, -1, NULL);
@@ -572,7 +572,7 @@ ZTEST(sirena_lwm2m_protocol, test_write_updates_the_resource)
     rc = sirena_lwm2m_get_integer(PEER_SERVER_OBJECT_ID, PEER_INSTANCE_ID,
                                    PEER_SERVER_LIFETIME_RESOURCE, &lifetime);
     zassert_equal(rc, 0, "the stored value is not readable");
-    zassert_equal(lifetime, 600U, "the stored value was not updated");
+    zassert_equal(lifetime, PEER_LIFETIME_UPDATED, "the stored value was not updated");
 }
 
 ZTEST(sirena_lwm2m_protocol, test_write_to_a_read_only_resource_is_refused)
@@ -761,7 +761,7 @@ ZTEST(sirena_lwm2m_protocol, test_write_does_not_negotiate_on_the_acceptable_for
     zassert_equal(rc, 0, "registration failed");
 
     payload_length = peer_encode_integer(PEER_SERVER_OBJECT_ID, PEER_SERVER_LIFETIME_RESOURCE,
-                                         600U, payload, sizeof(payload));
+                                         PEER_LIFETIME_UPDATED, payload, sizeof(payload));
 
     rc = peer_request(COAP_METHOD_PUT, "/1/0/1", SIRENA_LWM2M_CF_TLV, payload, payload_length,
                       accepted, ARRAY_SIZE(accepted), -1, NULL);
@@ -772,7 +772,7 @@ ZTEST(sirena_lwm2m_protocol, test_write_does_not_negotiate_on_the_acceptable_for
     rc = sirena_lwm2m_get_integer(PEER_SERVER_OBJECT_ID, PEER_INSTANCE_ID,
                                    PEER_SERVER_LIFETIME_RESOURCE, &lifetime);
     zassert_equal(rc, 0, "the stored value is not readable");
-    zassert_equal(lifetime, 600U, "the stored value was not updated");
+    zassert_equal(lifetime, PEER_LIFETIME_UPDATED, "the stored value was not updated");
 }
 
 ZTEST(sirena_lwm2m_protocol, test_negotiation_without_accept_uses_the_preferred_format)
@@ -1482,7 +1482,7 @@ ZTEST(sirena_lwm2m_protocol, test_write_composite_applies_every_target)
     rc = sirena_lwm2m_get_integer(PEER_SERVER_OBJECT_ID, PEER_INSTANCE_ID,
                                    PEER_SERVER_LIFETIME_RESOURCE, &lifetime);
     zassert_equal(rc, 0, "the stored value is not readable");
-    zassert_equal(lifetime, 600U, "the stored value was not updated");
+    zassert_equal(lifetime, PEER_LIFETIME_UPDATED, "the stored value was not updated");
 
     rc = sirena_lwm2m_get(PEER_SERVER_OBJECT_ID, PEER_INSTANCE_ID, PEER_SERVER_BINDING_RESOURCE,
                           binding, &binding_length);
@@ -1517,7 +1517,7 @@ ZTEST(sirena_lwm2m_protocol, test_write_composite_reports_a_read_only_target)
     rc = sirena_lwm2m_get_integer(PEER_SERVER_OBJECT_ID, PEER_INSTANCE_ID,
                                    PEER_SERVER_LIFETIME_RESOURCE, &lifetime);
     zassert_equal(rc, 0, "the stored value is not readable");
-    zassert_equal(lifetime, 600U, "the other target was not written");
+    zassert_equal(lifetime, PEER_LIFETIME_UPDATED, "the other target was not written");
 }
 
 ZTEST(sirena_lwm2m_protocol, test_write_composite_reports_an_execute_only_target)
@@ -1545,7 +1545,7 @@ ZTEST(sirena_lwm2m_protocol, test_write_composite_reports_an_execute_only_target
     rc = sirena_lwm2m_get_integer(PEER_SERVER_OBJECT_ID, PEER_INSTANCE_ID,
                                    PEER_SERVER_LIFETIME_RESOURCE, &lifetime);
     zassert_equal(rc, 0, "the stored value is not readable");
-    zassert_equal(lifetime, 600U, "the other target was not written");
+    zassert_equal(lifetime, PEER_LIFETIME_UPDATED, "the other target was not written");
 }
 
 ZTEST(sirena_lwm2m_protocol, test_write_composite_reports_a_mismatched_value)
@@ -1602,7 +1602,7 @@ ZTEST(sirena_lwm2m_protocol, test_write_composite_reports_an_unknown_target)
     rc = sirena_lwm2m_get_integer(PEER_SERVER_OBJECT_ID, PEER_INSTANCE_ID,
                                    PEER_SERVER_LIFETIME_RESOURCE, &lifetime);
     zassert_equal(rc, 0, "the stored value is not readable");
-    zassert_equal(lifetime, 600U, "the other target was not written");
+    zassert_equal(lifetime, PEER_LIFETIME_UPDATED, "the other target was not written");
 }
 
 ZTEST(sirena_lwm2m_protocol, test_write_composite_refuses_an_unsupported_content_format)
@@ -1640,7 +1640,7 @@ ZTEST(sirena_lwm2m_protocol, test_write_composite_accepts_a_senml_cbor_payload)
     rc = peer_register();
     zassert_equal(rc, 0, "registration failed");
 
-    request_value.data.integer = 600U;
+    request_value.data.integer = PEER_LIFETIME_UPDATED;
 
     rc = sirena_lwm2m_codec_encode(SIRENA_LWM2M_CF_SENML_CBOR, &request_value, 1U, payload,
                                     &payload_length);
@@ -1660,7 +1660,7 @@ ZTEST(sirena_lwm2m_protocol, test_write_composite_accepts_a_senml_cbor_payload)
     rc = sirena_lwm2m_get_integer(PEER_SERVER_OBJECT_ID, PEER_INSTANCE_ID,
                                    PEER_SERVER_LIFETIME_RESOURCE, &lifetime);
     zassert_equal(rc, 0, "the stored value is not readable");
-    zassert_equal(lifetime, 600U, "the stored value was not updated");
+    zassert_equal(lifetime, PEER_LIFETIME_UPDATED, "the stored value was not updated");
 }
 
 ZTEST(sirena_lwm2m_protocol, test_write_composite_accepts_a_canonical_senml_pack)
@@ -1690,7 +1690,7 @@ ZTEST(sirena_lwm2m_protocol, test_write_composite_accepts_a_canonical_senml_pack
     rc = sirena_lwm2m_get_integer(PEER_SERVER_OBJECT_ID, PEER_INSTANCE_ID,
                                    PEER_SERVER_LIFETIME_RESOURCE, &lifetime);
     zassert_equal(rc, 0, "the stored value is not readable");
-    zassert_equal(lifetime, 600U, "the stored value was not updated");
+    zassert_equal(lifetime, PEER_LIFETIME_UPDATED, "the stored value was not updated");
 
     rc = sirena_lwm2m_get(PEER_SERVER_OBJECT_ID, PEER_INSTANCE_ID, PEER_SERVER_BINDING_RESOURCE,
                           binding, &binding_length);
@@ -1716,7 +1716,7 @@ ZTEST(sirena_lwm2m_protocol, test_write_composite_resolves_a_relative_name_again
     rc = sirena_lwm2m_get_integer(PEER_SERVER_OBJECT_ID, PEER_INSTANCE_ID,
                                    PEER_SERVER_LIFETIME_RESOURCE, &lifetime);
     zassert_equal(rc, 0, "the stored value is not readable");
-    zassert_equal(lifetime, 600U, "the stored value was not updated");
+    zassert_equal(lifetime, PEER_LIFETIME_UPDATED, "the stored value was not updated");
 }
 
 ZTEST(sirena_lwm2m_protocol, test_write_composite_reports_a_value_of_the_wrong_type)
@@ -1791,7 +1791,7 @@ ZTEST(sirena_lwm2m_protocol, test_write_composite_accepts_a_multi_record_senml_c
     rc = peer_register();
     zassert_equal(rc, 0, "registration failed");
 
-    request_values[0].data.integer = 600U;
+    request_values[0].data.integer = PEER_LIFETIME_UPDATED;
     request_values[1].data.boolean = true;
     request_values[2].data.string.value = "udp";
     request_values[2].data.string.length = 3U;
@@ -1820,7 +1820,7 @@ ZTEST(sirena_lwm2m_protocol, test_write_composite_accepts_a_multi_record_senml_c
     rc = sirena_lwm2m_get_integer(PEER_SERVER_OBJECT_ID, PEER_INSTANCE_ID,
                                    PEER_SERVER_LIFETIME_RESOURCE, &lifetime);
     zassert_equal(rc, 0, "the stored value is not readable");
-    zassert_equal(lifetime, 600U, "the stored value was not updated");
+    zassert_equal(lifetime, PEER_LIFETIME_UPDATED, "the stored value was not updated");
 }
 
 ZTEST(sirena_lwm2m_protocol, test_write_composite_applies_a_record_level_base_name)
@@ -1875,7 +1875,7 @@ ZTEST(sirena_lwm2m_protocol, test_write_composite_keeps_a_record_base_name_local
     rc = sirena_lwm2m_get_integer(PEER_SERVER_OBJECT_ID, PEER_INSTANCE_ID,
                                    PEER_SERVER_LIFETIME_RESOURCE, &lifetime);
     zassert_equal(rc, 0, "the stored value is not readable");
-    zassert_equal(lifetime, 600U, "the stored value was not updated");
+    zassert_equal(lifetime, PEER_LIFETIME_UPDATED, "the stored value was not updated");
 }
 
 ZTEST(sirena_lwm2m_protocol, test_write_composite_refuses_an_oversized_accept_list)
@@ -1950,7 +1950,7 @@ ZTEST(sirena_lwm2m_protocol, test_write_composite_of_a_path_with_too_many_segmen
     rc = sirena_lwm2m_get_integer(PEER_SERVER_OBJECT_ID, PEER_INSTANCE_ID,
                                    PEER_SERVER_LIFETIME_RESOURCE, &lifetime);
     zassert_equal(rc, 0, "the stored value is not readable");
-    zassert_equal(lifetime, 600U, "the other target was not written");
+    zassert_equal(lifetime, PEER_LIFETIME_UPDATED, "the other target was not written");
 }
 
 ZTEST(sirena_lwm2m_protocol, test_write_composite_reports_a_value_that_does_not_fit)
@@ -2012,7 +2012,7 @@ ZTEST(sirena_lwm2m_protocol, test_write_composite_honors_the_acceptable_formats)
     rc = sirena_lwm2m_get_integer(PEER_SERVER_OBJECT_ID, PEER_INSTANCE_ID,
                                    PEER_SERVER_LIFETIME_RESOURCE, &lifetime);
     zassert_equal(rc, 0, "the stored value is not readable");
-    zassert_equal(lifetime, 600U, "the stored value was not updated");
+    zassert_equal(lifetime, PEER_LIFETIME_UPDATED, "the stored value was not updated");
 }
 
 ZTEST(sirena_lwm2m_protocol, test_write_composite_reports_a_cbor_value_that_does_not_fit)

@@ -337,8 +337,9 @@ same number. Nothing is hard-wired to an instance number.
   instance, which needs room in
   `CONFIG_SIRENA_LWM2M_SECURITY_INSTANCES`.
 - The bootstrap is compiled out unless `CONFIG_SIRENA_LWM2M_BOOTSTRAP` is set;
-  a build without it carries none of the bootstrap code and none of the
-  instance-aware provisioning.
+  a build without it carries none of the bootstrap code. The account store and
+  the instance-aware provisioning stay in every build, because the restore path
+  needs them.
 
 ## Firmware Update object (5)
 
