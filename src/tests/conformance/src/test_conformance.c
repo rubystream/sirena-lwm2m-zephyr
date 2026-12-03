@@ -5,12 +5,16 @@
 #if IS_ENABLED(CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL)
 #include <sirena/lwm2m/firmware_update.h>
 #endif
+#include <sirena/lwm2m/bootstrap.h>
 #include <sirena/lwm2m/objects.h>
 #include <sirena/lwm2m/protocol.h>
 #include <sirena/lwm2m/transport.h>
 #include <string.h>
 
 #define HARNESS_OBJECT_ID 3U
+#define HARNESS_SECURITY_OBJECT_ID 0U
+#define HARNESS_SECURITY_URI_RESOURCE 0U
+#define HARNESS_SECURITY_BOOTSTRAP_RESOURCE 1U
 #define HARNESS_INSTANCE_ID 0U
 #define HARNESS_MANUFACTURER_RESOURCE_ID 0U
 #define HARNESS_MODEL_RESOURCE_ID 1U
@@ -227,7 +231,17 @@ static int harness_prepare(void)
 		return rc;
 	}
 
+#if IS_ENABLED(CONFIG_SIRENA_LWM2M_CONFORMANCE_BOOTSTRAP)
+	{
+		struct sirena_lwm2m_provisioning bootstrap_account = provisioning;
+
+		bootstrap_account.server_uri = CONFIG_SIRENA_LWM2M_CONFORMANCE_BOOTSTRAP_URI;
+
+		rc = sirena_lwm2m_provision_instance(&bootstrap_account, 1U, true);
+	}
+#else
 	rc = sirena_lwm2m_provision(&provisioning);
+#endif
 	if (rc != 0) {
 		printk("sirena lwm2m conformance harness: the provisioning failed: %d\n", rc);
 		return rc;
@@ -375,6 +389,54 @@ ZTEST(sirena_lwm2m_conformance, test_the_client_registers_publishes_telemetry_an
 
 	rc = sirena_lwm2m_transport_start();
 	zassert_equal(rc, 0, "the transport failed: %d", rc);
+
+#if IS_ENABLED(CONFIG_SIRENA_LWM2M_CONFORMANCE_BOOTSTRAP)
+	{
+		struct sirena_lwm2m_bootstrap_result result;
+		char uri[128];
+		size_t length = sizeof(uri);
+		bool bootstrap = false;
+
+		printk("sirena lwm2m conformance harness: bootstrapping with %s as %s\n",
+		       CONFIG_SIRENA_LWM2M_CONFORMANCE_BOOTSTRAP_URI,
+		       CONFIG_SIRENA_LWM2M_CONFORMANCE_ENDPOINT_NAME);
+
+		rc = sirena_lwm2m_bootstrap(&result);
+		zassert_equal(rc, 0, "the bootstrap failed: %d", rc);
+		zassert_equal(result.security_instance, 0U, "unexpected security instance");
+		zassert_equal(result.server_instance, 0U, "unexpected server instance");
+
+		printk("sirena lwm2m conformance harness: bootstrapped\n");
+
+		rc = sirena_lwm2m_get_boolean(HARNESS_SECURITY_OBJECT_ID, 1U,
+					      HARNESS_SECURITY_BOOTSTRAP_RESOURCE, &bootstrap);
+		zassert_equal(rc, 0, "the bootstrap account read failed: %d", rc);
+		zassert_true(bootstrap, "the bootstrap account did not survive the bootstrap delete");
+
+		printk("sirena lwm2m conformance harness: the bootstrap account survived the delete\n");
+
+		rc = sirena_lwm2m_get_string(HARNESS_SECURITY_OBJECT_ID, result.security_instance,
+					     HARNESS_SECURITY_URI_RESOURCE, uri, &length);
+		zassert_equal(rc, 0, "the received account read failed: %d", rc);
+		zassert_true(strcmp(uri, CONFIG_SIRENA_LWM2M_CONFORMANCE_SERVER_URI) == 0,
+			     "the received account carries the uri %s", uri);
+
+		printk("sirena lwm2m conformance harness: the received account carries the uri of the "
+		       "server\n");
+
+		zassert_equal(sirena_lwm2m_objects_active_security_instance(), result.security_instance,
+			      "the registration does not use the received security instance");
+		zassert_equal(sirena_lwm2m_objects_active_server_instance(), result.server_instance,
+			      "the registration does not use the received server instance");
+
+		printk("sirena lwm2m conformance harness: the registration uses the received account\n");
+
+		rc = sirena_lwm2m_erase_account(1U);
+		zassert_equal(rc, 0, "the erase of the bootstrap account failed: %d", rc);
+
+		printk("sirena lwm2m conformance harness: erased the bootstrap account\n");
+	}
+#endif
 
 	printk("sirena lwm2m conformance harness: registering with %s as %s\n",
 	       CONFIG_SIRENA_LWM2M_CONFORMANCE_SERVER_URI, CONFIG_SIRENA_LWM2M_CONFORMANCE_ENDPOINT_NAME);

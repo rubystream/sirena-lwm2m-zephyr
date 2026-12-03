@@ -1,4 +1,5 @@
 #include <sirena/lwm2m/bootstrap.h>
+#include <sirena/lwm2m/codec.h>
 #include "sirena_lwm2m_bindings.h"
 #include "sirena_lwm2m_bootstrap.h"
 #include "sirena_lwm2m_uri.h"
@@ -9,6 +10,7 @@
 #include <zephyr/net/net_ip.h>
 #include <zephyr/sys/util.h>
 #include <errno.h>
+#include <stdio.h>
 #include <string.h>
 
 #define SIRENA_LWM2M_SECURITY_OBJECT_ID 0U
@@ -209,7 +211,7 @@ int sirena_lwm2m_bootstrap_session(struct sirena_lwm2m_bootstrap_result *result)
 
     written = snprintf(path, sizeof(path), "%s?ep=%s&pct=%u", SIRENA_LWM2M_BOOTSTRAP_PATH,
                        sirena_lwm2m_transport_endpoint_name(),
-                       (unsigned int)CONFIG_SIRENA_LWM2M_PREFERRED_CONTENT_FORMAT);
+                       (unsigned int)SIRENA_LWM2M_CF_SENML_JSON);
     if (written < 0 || (size_t)written >= sizeof(path)) {
         rc = -ENOMEM;
         goto out;

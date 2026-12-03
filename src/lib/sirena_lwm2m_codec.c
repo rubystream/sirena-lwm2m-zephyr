@@ -1,5 +1,6 @@
 #include <sirena/lwm2m/codec.h>
 #include <zephyr/kernel.h>
+#include <zephyr/sys/base64.h>
 #include <zephyr/sys/util.h>
 #include <string.h>
 #include <errno.h>
@@ -2242,6 +2243,63 @@ static int senml_json_skip_value(const char *buf, size_t len, size_t *pos)
     return 0;
 }
 
+static int senml_json_read_base64(const char *buf, size_t len, size_t *pos, char *out,
+                                  size_t out_size, size_t *out_length)
+{
+    size_t start;
+    size_t decoded = 0U;
+    int rc;
+
+    if (*pos >= len || buf[*pos] != '"') {
+        return -EINVAL;
+    }
+
+    (*pos)++;
+    start = *pos;
+
+    while (*pos < len && buf[*pos] != '"') {
+        (*pos)++;
+    }
+
+    if (*pos >= len) {
+        return -EINVAL;
+    }
+
+    (*pos)++;
+
+    rc = base64_decode((uint8_t *)out, out_size, &decoded, (const uint8_t *)(buf + start),
+                       *pos - 1U - start);
+    if (rc != 0) {
+        return rc;
+    }
+
+    *out_length = decoded;
+
+    return 0;
+}
+
+static int senml_json_read_text_value(const char *buf, size_t len, size_t *pos, char *value,
+                                      size_t *value_length, bool *value_invalid)
+{
+    int written = senml_json_read_string(buf, len, pos, value, SIRENA_LWM2M_COMPOSITE_VALUE_MAX);
+
+    if (written == -ENOSPC) {
+        *value_invalid = true;
+        *value_length = 0U;
+        value[0] = '\0';
+
+        return 0;
+    }
+
+    if (written < 0) {
+        return written;
+    }
+
+    *value_length = (size_t)written;
+
+    return 0;
+}
+
 static int senml_json_record(const char *buf, size_t len, size_t *pos, const char *pack_base,
                               struct sirena_lwm2m_senml_record *records, size_t *parsed,
                               size_t capacity)
@@ -2313,19 +2371,21 @@ static int senml_json_record(const char *buf, size_t len, size_t *pos, const cha
             }
 
             has_name = true;
-        } else if (strcmp(key, "v") == 0) {
-            if (buf[*pos] == '"') {
-                int written = senml_json_read_string(buf, len, pos, value,
-                                                     SIRENA_LWM2M_COMPOSITE_VALUE_MAX);
+        } else if (strcmp(key, "v") == 0 || strcmp(key, "vs") == 0) {
+            bool typed = strcmp(key, "vs") == 0;
 
-                if (written == -ENOSPC) {
+            if (typed || buf[*pos] == '"') {
+                bool invalid = false;
+                int rc = senml_json_read_text_value(buf, len, pos, value, &value_length,
+                                                    &invalid);
+
+                if (rc != 0) {
+                    return rc;
+                }
+
+                if (invalid) {
                     value_invalid = true;
-                    value_length = 0U;
-                    value[0] = '\0';
-                } else if (written < 0) {
-                    return written;
                 } else {
-                    value_length = (size_t)written;
                     value_is_string = true;
                 }
             } else {
@@ -2353,6 +2413,38 @@ static int senml_json_record(const char *buf, size_t len, size_t *pos, const cha
                     memcpy(value, buf + start, value_length);
                     value[value_length] = '\0';
                 }
+            }
+
+            has_value = true;
+        } else if (strcmp(key, "vb") == 0) {
+            if (len - *pos >= 4U && strncmp(buf + *pos, "true", 4U) == 0) {
+                memcpy(value, "true", 4U);
+                value_length = 4U;
+                *pos += 4U;
+            } else if (len - *pos >= 5U && strncmp(buf + *pos, "false", 5U) == 0) {
+                memcpy(value, "false", 5U);
+                value_length = 5U;
+                *pos += 5U;
+            } else {
+                return -EINVAL;
+            }
+
+            value_is_string = false;
+            has_value = true;
+        } else if (strcmp(key, "vd") == 0) {
+            size_t decoded = 0U;
+            int rc = senml_json_read_base64(buf, len, pos, value,
+                                            SIRENA_LWM2M_COMPOSITE_VALUE_MAX, &decoded);
+
+            if (rc == -ENOMEM || rc == -ENOSPC) {
+                value_invalid = true;
+                value_length = 0U;
+                value[0] = '\0';
+            } else if (rc != 0) {
+                return rc;
+            } else {
+                value_length = decoded;
+                value_is_string = true;
             }
 
             has_value = true;

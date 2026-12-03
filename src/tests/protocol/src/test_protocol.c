@@ -3242,6 +3242,12 @@ ZTEST(sirena_lwm2m_protocol, test_bootstrap_answers_every_step_of_the_sequence)
 	zassert_equal(peer_capture.code, COAP_RESPONSE_CODE_DELETED,
 		      "unexpected bootstrap delete answer: %d", peer_capture.code);
 
+	rc = peer_request_at(net_sad(&peer_bootstrap_client_address), COAP_METHOD_DELETE, "/0/0", 0U,
+			     NULL, 0U, NULL, 0U, -1, NULL);
+	zassert_equal(rc, 0, "the bootstrap account delete failed: %d", rc);
+	zassert_equal(peer_capture.code, COAP_RESPONSE_CODE_NOT_ALLOWED,
+		      "unexpected bootstrap account delete answer: %d", peer_capture.code);
+
 	rc = peer_request_at(net_sad(&peer_bootstrap_client_address), COAP_METHOD_PUT, "/0/1",
 			     SIRENA_LWM2M_CF_SENML_JSON, payload, (size_t)written, NULL, 0U, -1, NULL);
 	zassert_equal(rc, 0, "the bootstrap write failed: %d", rc);

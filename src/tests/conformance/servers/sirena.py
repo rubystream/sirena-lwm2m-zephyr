@@ -12,16 +12,8 @@ class SirenaServer(ServerAdapter):
         self.client_id = None
 
     def wait_until_ready(self):
-        deadline = time.time() + 180
-        while time.time() < deadline:
-            try:
-                status, _, _ = api.request_json(self.base_url, "GET", "/health")
-                if status == 200:
-                    return
-            except OSError:
-                pass
-            time.sleep(0.5)
-        raise HarnessError("the Sirena server did not answer on its REST API")
+        api.wait_for_health(self.base_url, 180,
+                            "the Sirena server did not answer on its REST API")
 
     def wait_for_registration(self, endpoint, timeout):
         deadline = time.time() + timeout

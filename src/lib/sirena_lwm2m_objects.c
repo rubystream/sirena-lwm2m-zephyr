@@ -95,7 +95,7 @@ static struct sirena_lwm2m_resource_entry security_resources[] = {
       .kind = SIRENA_LWM2M_RESOURCE_VALUE, .data = security_instances[0].server_uri,
       .capacity = CONFIG_SIRENA_LWM2M_SERVER_URI_MAX },
     { .id = SIRENA_LWM2M_SECURITY_BOOTSTRAP_RESOURCE, .operations = SIRENA_LWM2M_OP_READ,
-      .type = SIRENA_LWM2M_VALUE_BOOLEAN, .kind = SIRENA_LWM2M_RESOURCE_CONSTANT },
+      .type = SIRENA_LWM2M_VALUE_BOOLEAN, .kind = SIRENA_LWM2M_RESOURCE_VALUE },
     { .id = 2U, .operations = SIRENA_LWM2M_OP_READ, .type = SIRENA_LWM2M_VALUE_INTEGER,
       .kind = SIRENA_LWM2M_RESOURCE_VALUE },
     { .id = SIRENA_LWM2M_SECURITY_IDENTITY_RESOURCE, .operations = SIRENA_LWM2M_OP_READ, .type = SIRENA_LWM2M_VALUE_OPAQUE,
@@ -157,6 +157,34 @@ static struct sirena_lwm2m_resource_entry security_resources[] = {
 };
 
 static struct sirena_lwm2m_resource_entry security_instance_resources[CONFIG_SIRENA_LWM2M_SECURITY_INSTANCES][ARRAY_SIZE(security_resources)];
+
+static struct sirena_lwm2m_resource_entry *security_instance_find_resource(uint16_t instance_id,
+                                                                          uint16_t resource_id)
+{
+    size_t i;
+
+    if (instance_id >= CONFIG_SIRENA_LWM2M_SECURITY_INSTANCES) {
+        return NULL;
+    }
+
+    for (i = 0U; i < ARRAY_SIZE(security_instance_resources[instance_id]); ++i) {
+        if (security_instance_resources[instance_id][i].id == resource_id) {
+            return &security_instance_resources[instance_id][i];
+        }
+    }
+
+    return NULL;
+}
+
+static void security_instance_set_bootstrap(uint16_t instance_id, bool bootstrap)
+{
+    struct sirena_lwm2m_resource_entry *entry =
+        security_instance_find_resource(instance_id, SIRENA_LWM2M_SECURITY_BOOTSTRAP_RESOURCE);
+
+    if (entry != NULL) {
+        entry->boolean = bootstrap;
+    }
+}
 
 static struct sirena_lwm2m_resource_entry server_resources[] = {
     { .id = 0U, .operations = SIRENA_LWM2M_OP_READ, .type = SIRENA_LWM2M_VALUE_INTEGER,
@@ -1089,12 +1117,8 @@ int sirena_lwm2m_erase_account(uint16_t security_instance)
         }
     }
 
-    for (i = 0U; i < ARRAY_SIZE(security_instance_resources[security_instance]); ++i) {
-        if (security_instance_resources[security_instance][i].id ==
-            SIRENA_LWM2M_SECURITY_BOOTSTRAP_RESOURCE) {
-            security_instance_resources[security_instance][i].boolean = false;
-            break;
-        }
+    {
+        security_instance_set_bootstrap(security_instance, false);
     }
 
     return rc;
@@ -1143,12 +1167,7 @@ int sirena_lwm2m_provision_instance(const struct sirena_lwm2m_provisioning *prov
     }
 
     {
-        size_t i;
-        for (i = 0U; i < ARRAY_SIZE(security_instance_resources[instance_id]); ++i) {
-            if (security_instance_resources[instance_id][i].id == 1U) {
-                security_instance_resources[instance_id][i].boolean = bootstrap;
-            }
-        }
+        security_instance_set_bootstrap(instance_id, bootstrap);
     }
 
     if (provisioning->server_uri != NULL) {
@@ -1226,19 +1245,7 @@ int sirena_lwm2m_provision(const struct sirena_lwm2m_provisioning *provisioning)
 
 static void security_account_clear_bootstrap(uint16_t instance_id)
 {
-    size_t i;
-
-    if (instance_id >= CONFIG_SIRENA_LWM2M_SECURITY_INSTANCES) {
-        return;
-    }
-
-    for (i = 0U; i < ARRAY_SIZE(security_instance_resources[instance_id]); ++i) {
-        if (security_instance_resources[instance_id][i].id ==
-            SIRENA_LWM2M_SECURITY_BOOTSTRAP_RESOURCE) {
-            security_instance_resources[instance_id][i].boolean = false;
-            return;
-        }
-    }
+    security_instance_set_bootstrap(instance_id, false);
 }
 
 #if IS_ENABLED(CONFIG_SIRENA_LWM2M_BOOTSTRAP)
@@ -1370,9 +1377,31 @@ int sirena_lwm2m_bootstrap_write(const struct sirena_lwm2m_bootstrap_record *rec
     return 0;
 }
 
+static bool security_instance_is_bootstrap_account(uint16_t instance_id)
+{
+    struct sirena_lwm2m_instance *instance = NULL;
+    struct sirena_lwm2m_resource_entry *entry;
+
+    if (sirena_lwm2m_find_instance(SIRENA_LWM2M_SECURITY_OBJECT_ID, instance_id, &instance) != 0) {
+        return false;
+    }
+
+    entry = security_instance_find_resource(instance_id, SIRENA_LWM2M_SECURITY_BOOTSTRAP_RESOURCE);
+    if (entry == NULL) {
+        return false;
+    }
+
+    return entry->boolean;
+}
+
 int sirena_lwm2m_bootstrap_delete(uint16_t object_id, uint16_t instance_id)
 {
     if (object_id == SIRENA_LWM2M_DEVICE_OBJECT_ID) {
+        return -ENOTSUP;
+    }
+
+    if (object_id == SIRENA_LWM2M_SECURITY_OBJECT_ID &&
+        security_instance_is_bootstrap_account(instance_id)) {
         return -ENOTSUP;
     }
 
@@ -1381,7 +1410,7 @@ int sirena_lwm2m_bootstrap_delete(uint16_t object_id, uint16_t instance_id)
 
 struct bootstrap_delete_context {
     uint16_t object_id;
-    size_t deleted;
+    size_t visited;
 };
 
 static int bootstrap_delete_visitor(uint16_t object_id, uint16_t instance_id, void *user_data)
@@ -1393,12 +1422,17 @@ static int bootstrap_delete_visitor(uint16_t object_id, uint16_t instance_id, vo
         return 0;
     }
 
+    context->visited++;
+
+    if (object_id == SIRENA_LWM2M_SECURITY_OBJECT_ID &&
+        security_instance_is_bootstrap_account(instance_id)) {
+        return 0;
+    }
+
     rc = sirena_lwm2m_bootstrap_delete(object_id, instance_id);
     if (rc != 0 && rc != -ENOENT) {
         return rc;
     }
-
-    context->deleted++;
 
     return 0;
 }
@@ -1407,7 +1441,7 @@ int sirena_lwm2m_bootstrap_delete_object(uint16_t object_id)
 {
     struct bootstrap_delete_context context = {
         .object_id = object_id,
-        .deleted = 0U,
+        .visited = 0U,
     };
     int rc;
 
@@ -1420,7 +1454,7 @@ int sirena_lwm2m_bootstrap_delete_object(uint16_t object_id)
         return rc;
     }
 
-    if (context.deleted == 0U) {
+    if (context.visited == 0U) {
         return -ENOENT;
     }
 

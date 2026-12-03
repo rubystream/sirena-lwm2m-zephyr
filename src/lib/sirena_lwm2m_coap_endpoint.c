@@ -464,7 +464,7 @@ static void endpoint_handle_request(struct coap_packet *packet, const struct net
     response_message_id = request_type == COAP_TYPE_CON ? message_id : coap_next_id();
 
 #if IS_ENABLED(CONFIG_SIRENA_LWM2M_BOOTSTRAP)
-    if (endpoint_is_bootstrap_request(packet)) {
+    if (!sirena_lwm2m_bootstrap_session_active() && endpoint_is_bootstrap_request(packet)) {
         (void)endpoint_send_message(response_type, response_message_id, token_length, token,
                                     COAP_RESPONSE_CODE_NOT_IMPLEMENTED, false, 0U, -1, NULL, 0U,
                                     peer, peer_length);
