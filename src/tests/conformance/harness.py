@@ -5,6 +5,7 @@ import sys
 import time
 
 from servers.base import HarnessError
+from servers.bootstrap import BootstrapServer
 from servers.leshan import LeshanServer
 from servers.sirena import SirenaServer
 
@@ -40,6 +41,7 @@ TIERS = {
         "extra_conf": SOURCE_DIR + "/prj-sirena.conf",
         "version": "1.2",
         "firmware": True,
+        "bootstrap": True,
     },
 }
 
@@ -204,6 +206,7 @@ def print_client_log():
 def run_tier(name):
     tier = TIERS[name]
     server = tier["server"]()
+    bootstrap = BootstrapServer() if tier.get("bootstrap") else None
     build_dir = BUILD_ROOT + "/" + name
     process = None
     try:
@@ -232,8 +235,23 @@ def run_tier(name):
             str(REBOOT_RESOURCE_ID)
         process = start_client(build_dir)
         configure_tap(tap_address)
+        if tier.get("bootstrap"):
+            bootstrap.wait_until_ready()
+            report("the bootstrap server is ready")
+            bootstrap.put_profile(endpoint, {
+                "deleteTargets": ["/0", "/1"],
+                "securityInstances": [{"0": server_uri, "1": False, "2": 3}],
+                "serverInstances": [{"0": 1, "1": lifetime, "7": binding}],
+            })
+            report("the bootstrap server carries the profile of the endpoint " + endpoint)
+
         registration = server.wait_for_registration(endpoint, 120)
         report("the " + server.name + " server registered the endpoint " + endpoint)
+
+        if tier.get("bootstrap"):
+            if not bootstrap.has_profile(endpoint):
+                raise HarnessError("the bootstrap server lost the profile of the endpoint")
+            report("the bootstrap server still carries the profile of the endpoint")
         check_registration(registration, endpoint, lifetime, tier["version"], binding,
                            tier["firmware"])
         observation = server.observe(battery_path)

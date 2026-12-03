@@ -83,6 +83,24 @@ services:
       - ccache:/opt/ccache
     command: python3 /workspace/src/tests/conformance/harness.py
 
+  sirena-bootstrap:
+    image: sirena-lwm2m2-server:0.5.0
+    build:
+      context: .
+      dockerfile: src/tests/conformance/sirena-lwm2m2.Dockerfile
+      args:
+        SIRENA_SERVER_VERSION: 0.5.0
+        SIRENA_CORE_VERSION: 0.7.0
+    profiles:
+      - conformance
+    network_mode: "service:sirena-lwm2m2"
+    entrypoint:
+      - "sirena-bootstrap"
+    command:
+      - "--store=memory"
+      - "--coap-port=5783"
+      - "--http-port=8090"
+
   sirena-client:
     image: sirena-lwm2m-zephyr-dev:v0.30.0
     build:
@@ -92,6 +110,7 @@ services:
       - conformance
     depends_on:
       - sirena-lwm2m2
+      - sirena-bootstrap
     network_mode: "service:sirena-lwm2m2"
     environment:
       SIRENA_CONFORMANCE_TIER: sirena

@@ -5,6 +5,7 @@
 #if IS_ENABLED(CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL)
 #include <sirena/lwm2m/firmware_update.h>
 #endif
+#include <sirena/lwm2m/bootstrap.h>
 #include <sirena/lwm2m/objects.h>
 #include <sirena/lwm2m/protocol.h>
 #include <sirena/lwm2m/transport.h>
@@ -227,7 +228,17 @@ static int harness_prepare(void)
 		return rc;
 	}
 
-	rc = sirena_lwm2m_provision(&provisioning);
+#if IS_ENABLED(CONFIG_SIRENA_LWM2M_CONFORMANCE_BOOTSTRAP)
+    {
+        struct sirena_lwm2m_provisioning bootstrap_account = provisioning;
+
+        bootstrap_account.server_uri = CONFIG_SIRENA_LWM2M_CONFORMANCE_BOOTSTRAP_URI;
+
+        rc = sirena_lwm2m_provision_instance(&bootstrap_account, 0U, true);
+    }
+#else
+    rc = sirena_lwm2m_provision(&provisioning);
+#endif
 	if (rc != 0) {
 		printk("sirena lwm2m conformance harness: the provisioning failed: %d\n", rc);
 		return rc;
@@ -375,6 +386,23 @@ ZTEST(sirena_lwm2m_conformance, test_the_client_registers_publishes_telemetry_an
 
 	rc = sirena_lwm2m_transport_start();
 	zassert_equal(rc, 0, "the transport failed: %d", rc);
+
+#if IS_ENABLED(CONFIG_SIRENA_LWM2M_CONFORMANCE_BOOTSTRAP)
+	{
+		struct sirena_lwm2m_bootstrap_result result;
+
+		printk("sirena lwm2m conformance harness: bootstrapping with %s as %s\n",
+		       CONFIG_SIRENA_LWM2M_CONFORMANCE_BOOTSTRAP_URI,
+		       CONFIG_SIRENA_LWM2M_CONFORMANCE_ENDPOINT_NAME);
+
+		rc = sirena_lwm2m_bootstrap(&result);
+		zassert_equal(rc, 0, "the bootstrap failed: %d", rc);
+		zassert_equal(result.security_instance, 1U, "unexpected security instance");
+		zassert_equal(result.server_instance, 1U, "unexpected server instance");
+
+		printk("sirena lwm2m conformance harness: bootstrapped\n");
+	}
+#endif
 
 	printk("sirena lwm2m conformance harness: registering with %s as %s\n",
 	       CONFIG_SIRENA_LWM2M_CONFORMANCE_SERVER_URI, CONFIG_SIRENA_LWM2M_CONFORMANCE_ENDPOINT_NAME);
