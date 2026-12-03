@@ -580,6 +580,78 @@ ZTEST(sirena_lwm2m_objects, test_bootstrap_write_applies_read_only)
     zassert_true(strcmp(text, "bs-uri") == 0, "stored value mismatch");
 }
 
+ZTEST(sirena_lwm2m_objects, test_bootstrap_write_keeps_the_flag_of_the_server)
+{
+    struct sirena_lwm2m_provisioning bootstrap_account = {
+        .server_uri = "coap://127.0.0.1:5683",
+        .security_mode = SIRENA_LWM2M_SECURITY_MODE_NOSEC,
+        .short_server_id = 1U,
+        .lifetime = 300U,
+        .binding = "U",
+    };
+    struct sirena_lwm2m_value uri = {
+        .type = SIRENA_LWM2M_VALUE_STRING,
+        .data.string = { .value = "coap://127.0.0.1:5684", .length = 21U },
+    };
+    struct sirena_lwm2m_value flag = {
+        .type = SIRENA_LWM2M_VALUE_BOOLEAN,
+        .data.boolean = true,
+    };
+    struct sirena_lwm2m_bootstrap_record records[2] = {
+        { .object_id = SECURITY_OBJECT_ID, .instance_id = 1U, .resource_id = 0U,
+          .value = &uri },
+        { .object_id = SECURITY_OBJECT_ID, .instance_id = 1U, .resource_id = 1U,
+          .value = &flag },
+    };
+    size_t skipped = 0U;
+    bool bootstrap = false;
+    int rc;
+
+    rc = sirena_lwm2m_provision_instance(&bootstrap_account, 1U, true);
+    zassert_equal(rc, 0, "the bootstrap account provisioning failed: %d", rc);
+
+    rc = sirena_lwm2m_bootstrap_write(records, 2U, &skipped);
+    zassert_equal(rc, 0, "the bootstrap write failed: %d", rc);
+
+    rc = sirena_lwm2m_get_boolean(SECURITY_OBJECT_ID, 1U, 1U, &bootstrap);
+    zassert_equal(rc, 0, "the bootstrap flag read failed: %d", rc);
+    zassert_true(bootstrap, "the bootstrap flag of the server was dropped");
+}
+
+ZTEST(sirena_lwm2m_objects, test_bootstrap_write_clears_the_flag_it_does_not_carry)
+{
+    struct sirena_lwm2m_provisioning bootstrap_account = {
+        .server_uri = "coap://127.0.0.1:5683",
+        .security_mode = SIRENA_LWM2M_SECURITY_MODE_NOSEC,
+        .short_server_id = 1U,
+        .lifetime = 300U,
+        .binding = "U",
+    };
+    struct sirena_lwm2m_value uri = {
+        .type = SIRENA_LWM2M_VALUE_STRING,
+        .data.string = { .value = "coap://127.0.0.1:5684", .length = 21U },
+    };
+    struct sirena_lwm2m_bootstrap_record record = {
+        .object_id = SECURITY_OBJECT_ID,
+        .instance_id = 1U,
+        .resource_id = 0U,
+        .value = &uri,
+    };
+    size_t skipped = 0U;
+    bool bootstrap = false;
+    int rc;
+
+    rc = sirena_lwm2m_provision_instance(&bootstrap_account, 1U, true);
+    zassert_equal(rc, 0, "the bootstrap account provisioning failed: %d", rc);
+
+    rc = sirena_lwm2m_bootstrap_write(&record, 1U, &skipped);
+    zassert_equal(rc, 0, "the bootstrap write failed: %d", rc);
+
+    rc = sirena_lwm2m_get_boolean(SECURITY_OBJECT_ID, 1U, 1U, &bootstrap);
+    zassert_equal(rc, 0, "the bootstrap flag read failed: %d", rc);
+    zassert_false(bootstrap, "the bootstrap flag of the account survived the write");
+}
+
 ZTEST(sirena_lwm2m_objects, test_bootstrap_write_creates_instance)
 {
     struct sirena_lwm2m_instance *instance;

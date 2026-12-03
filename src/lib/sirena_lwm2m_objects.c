@@ -10,6 +10,8 @@
 #define SIRENA_LWM2M_SECURITY_OBJECT_ID 0U
 #define SIRENA_LWM2M_SERVER_OBJECT_ID 1U
 #define SIRENA_LWM2M_SECURITY_BOOTSTRAP_RESOURCE 1U
+#define SIRENA_LWM2M_SECURITY_WRITE_PENDING 1U
+#define SIRENA_LWM2M_SECURITY_WRITE_FLAGGED 2U
 #define SIRENA_LWM2M_DEVICE_OBJECT_ID 3U
 #define SIRENA_LWM2M_SECURITY_URI_RESOURCE 0U
 #define SIRENA_LWM2M_SECURITY_MODE_RESOURCE 2U
@@ -1303,6 +1305,7 @@ static int encode_record_buffer(const struct sirena_lwm2m_bootstrap_record *reco
 int sirena_lwm2m_bootstrap_write(const struct sirena_lwm2m_bootstrap_record *records,
                                  size_t count, size_t *skipped)
 {
+    uint8_t security_state[CONFIG_SIRENA_LWM2M_SECURITY_INSTANCES] = { 0U };
     size_t skip_count = 0U;
     size_t i;
 
@@ -1366,8 +1369,19 @@ int sirena_lwm2m_bootstrap_write(const struct sirena_lwm2m_bootstrap_record *rec
             return rc;
         }
 
-        if (record->object_id == SIRENA_LWM2M_SECURITY_OBJECT_ID) {
-            security_account_clear_bootstrap(record->instance_id);
+        if (record->object_id == SIRENA_LWM2M_SECURITY_OBJECT_ID &&
+            record->instance_id < CONFIG_SIRENA_LWM2M_SECURITY_INSTANCES) {
+            if (record->resource_id == SIRENA_LWM2M_SECURITY_BOOTSTRAP_RESOURCE) {
+                security_state[record->instance_id] = SIRENA_LWM2M_SECURITY_WRITE_FLAGGED;
+            } else if (security_state[record->instance_id] == 0U) {
+                security_state[record->instance_id] = SIRENA_LWM2M_SECURITY_WRITE_PENDING;
+            }
+        }
+    }
+
+    for (i = 0U; i < ARRAY_SIZE(security_state); ++i) {
+        if (security_state[i] == SIRENA_LWM2M_SECURITY_WRITE_PENDING) {
+            security_account_clear_bootstrap((uint16_t)i);
         }
     }
 

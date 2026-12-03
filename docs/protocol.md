@@ -289,6 +289,12 @@ supported-server-versions resource of the server object. Such a resource is
 skipped, it is counted, and the rest of the write is applied. The count is in
 the result of the bootstrap call.
 
+**The bootstrap flag of the write.** The bootstrap flag of a security instance
+is the flag the server writes with the account. A server that writes the
+account without the flag makes the instance a management account, and a server
+that writes the flag keeps the account a bootstrap server account, which is how
+a bootstrap server replaces the bootstrap server account of the device.
+
 **The content formats.** The client decodes the structured content formats its
 codec supports for the bootstrap write: the SenML JSON and the SenML CBOR
 record sets. The SenML JSON decoder reads the typed value keys of LwM2M 1.2 as

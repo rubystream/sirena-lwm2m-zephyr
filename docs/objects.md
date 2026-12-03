@@ -347,13 +347,18 @@ same number. Nothing is hard-wired to an instance number.
    `sirena_lwm2m_provision_instance()` into the instance it read it from, with
    the bootstrap flag `false`. It then registers with it, without a bootstrap.
 5. The application calls `sirena_lwm2m_erase_account()` on the bootstrap
-   instance **once it has persisted what it needs**. The call empties that
-   instance: it removes the credential material — the identity (resource 3), the
-   trust anchor or the server public key (resource 4) and the secret key or the
-   private key (resource 5) — it clears the server URI (resource 0) and it
-   clears the bootstrap flag (resource 1), so the instance is no longer the
-   bootstrap account and it holds nothing that could authenticate. The
-   application remembers the instance number itself.
+   instance **once it has persisted what it needs**, when the account the
+   bootstrap produced lives in another instance. A bootstrap server that
+   writes into the instance of the bootstrap account replaces it, which
+   LwM2M 1.2 allows the bootstrap server to do, and there is nothing left to
+   erase: the application compares the instance numbers of the result with the
+   instance of the bootstrap account to tell the two cases apart. The call
+   empties the instance: it removes the credential material — the identity
+   (resource 3), the trust anchor or the server public key (resource 4) and the
+   secret key or the private key (resource 5) — it clears the server URI
+   (resource 0) and it clears the bootstrap flag (resource 1), so the instance
+   is no longer the bootstrap account and it holds nothing that could
+   authenticate. The application remembers the instance number itself.
 
 **The constraints.**
 
