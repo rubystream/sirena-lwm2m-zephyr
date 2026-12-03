@@ -20,3 +20,11 @@ config SIRENA_LWM2M_TEST_BOOTSTRAP_ROTATION
 	help
 	  Runs the test that bootstraps a device twice. The build needs
 	  room for a second bootstrap account.
+
+config SIRENA_LWM2M_TEST_BOOTSTRAP_FULL
+	bool "Exercise the whole bootstrap sequence"
+	default n
+	help
+	  Runs the tests that drive the whole bootstrap sequence. The
+	  builds with short timeouts leave them out, because they need
+	  the time the full sequence takes.

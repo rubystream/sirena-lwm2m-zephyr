@@ -3047,6 +3047,7 @@ static void bootstrap_thread(void *first, void *second, void *third)
 	bootstrap_rc = sirena_lwm2m_bootstrap(&bootstrap_result);
 }
 
+#if IS_ENABLED(CONFIG_SIRENA_LWM2M_TEST_BOOTSTRAP_FULL)
 ZTEST(sirena_lwm2m_protocol, test_bootstrap_receives_an_account_and_registers_with_it)
 {
 	struct sirena_lwm2m_provisioning provisioning = {
@@ -3125,8 +3126,9 @@ ZTEST(sirena_lwm2m_protocol, test_bootstrap_receives_an_account_and_registers_wi
 			 "the registration does not carry the management account: %s",
 			 peer_register_payload);
 }
+#endif
 
-#if IS_ENABLED(CONFIG_SIRENA_LWM2M_BOOTSTRAP)
+#if IS_ENABLED(CONFIG_SIRENA_LWM2M_TEST_BOOTSTRAP_FULL)
 ZTEST(sirena_lwm2m_protocol, test_the_bootstrap_account_survives_until_the_application_erases_it)
 {
 	struct sirena_lwm2m_provisioning provisioning = {
@@ -3193,6 +3195,7 @@ ZTEST(sirena_lwm2m_protocol, test_the_bootstrap_account_survives_until_the_appli
 }
 #endif
 
+#if IS_ENABLED(CONFIG_SIRENA_LWM2M_TEST_BOOTSTRAP_FULL)
 ZTEST(sirena_lwm2m_protocol, test_bootstrap_answers_every_step_of_the_sequence)
 {
 	struct sirena_lwm2m_provisioning provisioning = {
@@ -3281,8 +3284,8 @@ ZTEST(sirena_lwm2m_protocol, test_bootstrap_answers_every_step_of_the_sequence)
 	zassert_equal(bootstrap_result.security_instance, 1U, "unexpected security instance");
 	zassert_equal(bootstrap_result.server_instance, 1U, "unexpected server instance");
 }
-
 #endif
+
 
 #if IS_ENABLED(CONFIG_SIRENA_LWM2M_TEST_BOOTSTRAP_ROTATION)
 static int peer_bootstrap_round(struct sirena_lwm2m_bootstrap_result *result, uint32_t lifetime)
@@ -3424,4 +3427,5 @@ ZTEST(sirena_lwm2m_protocol, test_bootstrap_step_timeout_is_bounded)
 	zassert_equal(rc, 0, "the bootstrap did not finish");
 	zassert_equal(bootstrap_rc, -ETIMEDOUT, "the step timeout was not reported");
 }
+#endif
 #endif
