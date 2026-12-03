@@ -241,18 +241,21 @@ the steps of the sequence, and the client ends with an account it can register
 with.
 
 **What the client sends.** One CoAP request: a POST on the path `/bs` with the
-query `ep=<endpoint name>&pct=<preferred content format>`. The endpoint name
+query `ep=<endpoint name>&pct=<content format>`. The endpoint name
 is the one the application set with
-`sirena_lwm2m_transport_set_endpoint_name()`, the content format is the one
-the application prefers (`CONFIG_SIRENA_LWM2M_PREFERRED_CONTENT_FORMAT`).
+`sirena_lwm2m_transport_set_endpoint_name()`, the content format is SenML JSON,
+the format the client decodes for the write of the account.
 
 **What the server sends back.** The steps of the sequence, one request each: the
 delete of the accounts, the write of the new account, the discover and the
-finish.
+finish. The server answers the request of the client with `2.04 Changed` when
+it accepts the session, with `4.04 Not Found` when it holds no profile of the
+endpoint and with `4.00 Bad Request` when the request does not carry the
+endpoint name.
 
 | Step | Request of the server | Answer of the client |
 | --- | --- | --- |
-| Delete | `DELETE /<object>[/<instance>]` | `2.02 Deleted`; `4.04 Not Found` when there was nothing to delete; `4.05 Method Not Allowed` when the object or the target instance is protected |
+| Delete | `DELETE /<object>[/<instance>]` | `2.02 Deleted`; `4.04 Not Found` when there was nothing to delete; `4.05 Method Not Allowed` when the object or the target instance is protected; `4.00 Bad Request` when the path is malformed; `5.00 Internal Server Error` and `5.03 Service Unavailable` when the client cannot carry out the delete |
 | Write | `PUT /<object>/<instance>` with the account | `2.04 Changed`; `4.00 Bad Request` when the payload does not decode |
 | Discover | `GET /` with `Accept: application/link-format` | `2.05 Content` with the link format of the objects the client carries; `4.04 Not Found` when the client cannot answer it |
 | Finish | `POST` without a payload | `2.04 Changed`; the session ends here |
@@ -301,9 +304,12 @@ announced CBOR could not decode the answer of a server that follows the
 standard.
 
 **The failure of a step.** A step the client answers with an error does not end
-the sequence by itself: the server decides whether to continue. The discover
-is answered on a best-effort basis, so a discovery the client cannot answer
-does not abort the sequence.
+the sequence by itself: the server decides whether to continue. The delete and
+the discover keep the sequence alive even when the client answers them with an
+error, so the discover is answered on a best-effort basis and a discovery the
+client cannot answer does not abort the sequence. The write is the exception:
+a write the client cannot apply ends the sequence, because the account the
+server wanted to hand out did not reach the client.
 
 **The link format of the discover.** The link format carries the Server
 instance the client registers with and the instances of the other objects. The
@@ -326,8 +332,6 @@ sequence is answered with the objects the client carries.
 | `CONFIG_SIRENA_LWM2M_COAP_MESSAGE_MAX` | Size of the buffer that holds a CoAP message. | 512 |
 | `CONFIG_SIRENA_LWM2M_LWM2M_VERSION` | The LwM2M version the client announces in the registration. | 1.2 |
 | `CONFIG_SIRENA_LWM2M_BOOTSTRAP` | Compiles the bootstrap interface in. A build without it carries none of the bootstrap code. | `n` |
-| `CONFIG_SIRENA_LWM2M_SECURITY_INSTANCES` | Number of Security (0) instances the account store holds. | `2` |
-| `CONFIG_SIRENA_LWM2M_SERVER_INSTANCES` | Number of Server (1) instances the account store holds. | `2` |
 | `CONFIG_SIRENA_LWM2M_BOOTSTRAP_RETRY_COUNT` | Number of attempts one bootstrap call makes. | `3` |
 | `CONFIG_SIRENA_LWM2M_BOOTSTRAP_RETRY_INTERVAL_MS` | Interval between two attempts of one bootstrap call. | `1000` |
 | `CONFIG_SIRENA_LWM2M_BOOTSTRAP_STEP_TIMEOUT_MS` | Time the session waits for a step of the sequence. | `30000` |
@@ -357,6 +361,10 @@ sequence is answered with the objects the client carries.
 ```sh
 npm run test:protocol
 npm run test:protocol-bounds
+npm run test:protocol-bootstrap
+npm run test:protocol-bootstrap-retry
+npm run test:protocol-bootstrap-rotation
+npm run test:protocol-bootstrap-timeout
 ```
 
 The suite runs a real CoAP peer on 127.0.0.1 in the same process. The peer is a

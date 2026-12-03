@@ -252,6 +252,41 @@ Flashing requires host access to USB programming/debugging hardware.
 - Run all commands from the repository root so Compose and npm resolve the
   correct paths.
 
+## The bootstrap in an application
+
+An application that lets a device ask a bootstrap server for its account uses
+three calls of the module and one header:
+
+1. `sirena_lwm2m_provision_instance()` of `sirena/lwm2m/objects.h` writes the
+   bootstrap account into the instance the application wants for it, with the
+   bootstrap flag set.
+2. `sirena_lwm2m_bootstrap()` of `sirena/lwm2m/bootstrap.h` runs the
+   sequence and returns when it ends. The result carries the security
+   instance and the server instance of the account the bootstrap produced.
+3. `sirena_lwm2m_erase_account()` of `sirena/lwm2m/objects.h` empties the
+   bootstrap account once the application persisted the account it received.
+
+The call is compiled out unless the build sets
+`CONFIG_SIRENA_LWM2M_BOOTSTRAP`, and the header declares it only then. The
+MQTT binding does not carry the bootstrap: the CoAP and the CoAP/DTLS bindings
+do. The CoAP binding carries it in the noSec mode only, the CoAP/DTLS binding
+in the PSK, the raw public key and the certificate modes.
+
+The bounds of the module are the limits the application has to plan for:
+
+| Bound | Symbol | Default |
+| --- | --- | --- |
+| Accounts the store holds | `CONFIG_SIRENA_LWM2M_SECURITY_INSTANCES`, `CONFIG_SIRENA_LWM2M_SERVER_INSTANCES` | `2` each |
+| Attempts of one bootstrap call | `CONFIG_SIRENA_LWM2M_BOOTSTRAP_RETRY_COUNT` | `3` |
+| Interval between two attempts | `CONFIG_SIRENA_LWM2M_BOOTSTRAP_RETRY_INTERVAL_MS` | `1000` |
+| Time the session waits for a step | `CONFIG_SIRENA_LWM2M_BOOTSTRAP_STEP_TIMEOUT_MS` | `30000` |
+| Resources the write of the server may skip | the count in the result of the bootstrap | the resources the client does not implement |
+
+The contract of the application, the account store and the failure codes of
+every step are in the [built-in objects guide](objects.md#the-account-store-and-the-bootstrap-contract),
+the [protocol guide](protocol.md#the-bootstrap-sequence) and the
+[transport guide](transport.md#the-bootstrap-session).
+
 ## Reference
 
 - [Container and npm scripts](../package.json)

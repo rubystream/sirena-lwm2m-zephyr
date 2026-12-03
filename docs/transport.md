@@ -877,11 +877,15 @@ the attempts are exhausted, the call reports the error of the last attempt.
 | Error | Meaning |
 | --- | --- |
 | `-ENOENT` | There is no bootstrap account, or the material of it is missing. |
-| `-EINVAL` | The security mode of the bootstrap account does not fit the binding, or the target path of a step is malformed. |
+| `-EINVAL` | The security mode of the bootstrap account does not fit the binding. |
 | `-ENOTSUP` | The security mode of the bootstrap account is not implemented by the binding. |
 | `-ENOMEM` | The account store is full, or a value does not fit the configured buffer. |
 | `-ETIMEDOUT` | A step of the sequence did not arrive in time, or the attempts are exhausted. |
 | `-EALREADY` | A bootstrap session is already running. |
+| `-EBADMSG` | The server answered the bootstrap request with a status the client cannot read. |
+| `-EACCES` | The server refused the bootstrap request. |
+| `-EPROTO` | The session ended without the finish, or the write of the account failed. |
+| `-EIO` | The transport failed while the session ran. |
 
 ## Configuration
 
@@ -916,11 +920,9 @@ the attempts are exhausted, the call reports the error of the last attempt.
 | `CONFIG_SIRENA_LWM2M_MQTT_TOPIC_PREFIX_MAX` | Maximum length of the MQTT topic prefix. It cannot be longer than the topic it is part of. | 32 |
 | `CONFIG_SIRENA_LWM2M_MQTT_BUFFER_SIZE` | Size of the MQTT receive and transmit buffers. | 512 |
 | `CONFIG_SIRENA_LWM2M_MQTT_RESPONSE_TIMEOUT_MS` | Time the binding waits for a server response. | 10000 |
-| `CONFIG_SIRENA_LWM2M_BOOTSTRAP` | Compiles the bootstrap interface in. The CoAP and the DTLS binding carry it; the MQTT binding does not. | `n` |
-| `CONFIG_SIRENA_LWM2M_BOOTSTRAP_RETRY_COUNT` | Number of attempts one bootstrap call makes. | `3` |
-| `CONFIG_SIRENA_LWM2M_BOOTSTRAP_RETRY_INTERVAL_MS` | Interval between two attempts of one bootstrap call. | `1000` |
-| `CONFIG_SIRENA_LWM2M_BOOTSTRAP_STEP_TIMEOUT_MS` | Time the session waits for a step of the sequence. | `30000` |
-| `CONFIG_SIRENA_LWM2M_BOOTSTRAP_POLL_INTERVAL_MS` | Interval the session waits for the transport while a step is due. | `50` |
+
+The symbols of the bootstrap interface and their defaults are in the
+[configuration of the protocol guide](protocol.md#configuration).
 
 The DTLS binding needs mbed TLS with the PSK key exchange, so the application
 enables `CONFIG_MBEDTLS` and `CONFIG_NET_SOCKETS_SOCKOPT_TLS`. The binding
@@ -972,6 +974,7 @@ are documented in [Protocol Core](protocol.md).
 npm run test:coap
 npm run test:coap-override
 npm run test:dtls
+npm run test:dtls-bootstrap
 npm run test:dtls-firmware
 npm run test:dtls-nosec
 npm run test:protocol

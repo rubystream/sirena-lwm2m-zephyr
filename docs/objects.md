@@ -43,8 +43,9 @@ Security resource 10 is optional in the OMNA registry but registered as always
 present here: it pairs the Security instance with the Server instance. Security
 resource 1 is the bootstrap flag of the account: it reads `false` for a
 management account and `true` for the account that reaches a bootstrap server.
-The management interface keeps it read-only; the bootstrap write of the server
-is the one path that sets it.
+The management interface keeps it read-only. Two paths set it: the
+provisioning of an account sets the flag of the instance it writes, and the
+bootstrap write of the server clears the flag of the instance it writes.
 
 Resources registered only when the matching Kconfig symbol is enabled:
 
@@ -298,7 +299,10 @@ until the sequence ends. It returns zero when the sequence completed and the
 module registered with the account it produced, and a negative error code
 otherwise. The result carries the status of the sequence, the security instance
 and the server instance of the account the bootstrap produced, and the number of
-resources the write of the server skipped.
+resources the write of the server skipped. The steps of the sequence and the
+status codes of every step are in the
+[protocol guide](protocol.md#the-bootstrap-sequence), the contract of the
+application around the call is below.
 
 The call is available only in a build with `CONFIG_SIRENA_LWM2M_BOOTSTRAP` set;
 the header declares it only there. It runs on the engine thread, so the

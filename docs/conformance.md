@@ -118,14 +118,9 @@ view of the server:
 6. **Deregistration.** The server reports the deregistration of the client
    and the client stops with the exit code `0`.
 
-The Sirena tier proves one more behaviour, the bootstrap of the client, and it
-asserts it from the point of view of the bootstrap server: the server sent the
-delete, the write, the discover and the finish to the client, the server
-carries the profile of the endpoint, and the device registered with the
-lifetime and the binding of that profile. The client asserts the same flow
-from its own side: the bootstrap succeeded, the account was selected, the
-account carries the uri of the server and the registration that followed used
-it.
+The Sirena tier proves one more behaviour, the bootstrap of the client. The
+[bootstrap proof](#the-bootstrap-proof-sirena-tier) names the assertions of
+that proof.
 
 The client under test asserts the same flow from its own side: it registers,
 it publishes telemetry to an observer, it keeps the value the server wrote and
@@ -265,13 +260,13 @@ reports, so a server that shows another version fails the run as well.
 
 ## The bootstrap proof (Sirena tier)
 
-The Sirena tier proves the bootstrap against the platform bootstrap server. The
-server of the tier is the npm package `@sirena-lwm2m/server`, which carries
-both the management server and the bootstrap server: the `sirena` command
-serves the management interface on its CoAP port, the `sirena-bootstrap`
-command serves the bootstrap interface on the CoAP port of the bootstrap server
-(5783 by default) and its management REST API on another port (8090 by
-default).
+The Sirena tier proves the bootstrap against the bootstrap server of the
+platform. The server of the tier is the npm package `@sirena-lwm2m/server`,
+which carries both the management server and the bootstrap server: the
+`sirena` command serves the management interface on its CoAP port, the
+`sirena-bootstrap` command serves the bootstrap interface on the CoAP port of
+the bootstrap server (5783 by default) and its management REST API on another
+port (8090 by default).
 
 The harness gives the bootstrap server a profile for the endpoint of the test
 before it starts the client, with `PUT /api/profiles/<endpoint>` of the
