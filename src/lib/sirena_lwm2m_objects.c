@@ -1370,9 +1370,37 @@ int sirena_lwm2m_bootstrap_write(const struct sirena_lwm2m_bootstrap_record *rec
     return 0;
 }
 
+static bool security_instance_is_bootstrap_account(uint16_t instance_id)
+{
+    struct sirena_lwm2m_instance *instance = NULL;
+    size_t i;
+
+    if (instance_id >= CONFIG_SIRENA_LWM2M_SECURITY_INSTANCES) {
+        return false;
+    }
+
+    if (sirena_lwm2m_find_instance(SIRENA_LWM2M_SECURITY_OBJECT_ID, instance_id, &instance) != 0) {
+        return false;
+    }
+
+    for (i = 0U; i < ARRAY_SIZE(security_instance_resources[instance_id]); ++i) {
+        if (security_instance_resources[instance_id][i].id ==
+            SIRENA_LWM2M_SECURITY_BOOTSTRAP_RESOURCE) {
+            return security_instance_resources[instance_id][i].boolean;
+        }
+    }
+
+    return false;
+}
+
 int sirena_lwm2m_bootstrap_delete(uint16_t object_id, uint16_t instance_id)
 {
     if (object_id == SIRENA_LWM2M_DEVICE_OBJECT_ID) {
+        return -ENOTSUP;
+    }
+
+    if (object_id == SIRENA_LWM2M_SECURITY_OBJECT_ID &&
+        security_instance_is_bootstrap_account(instance_id)) {
         return -ENOTSUP;
     }
 
@@ -1381,7 +1409,7 @@ int sirena_lwm2m_bootstrap_delete(uint16_t object_id, uint16_t instance_id)
 
 struct bootstrap_delete_context {
     uint16_t object_id;
-    size_t deleted;
+    size_t visited;
 };
 
 static int bootstrap_delete_visitor(uint16_t object_id, uint16_t instance_id, void *user_data)
@@ -1393,12 +1421,17 @@ static int bootstrap_delete_visitor(uint16_t object_id, uint16_t instance_id, vo
         return 0;
     }
 
+    context->visited++;
+
+    if (object_id == SIRENA_LWM2M_SECURITY_OBJECT_ID &&
+        security_instance_is_bootstrap_account(instance_id)) {
+        return 0;
+    }
+
     rc = sirena_lwm2m_bootstrap_delete(object_id, instance_id);
     if (rc != 0 && rc != -ENOENT) {
         return rc;
     }
-
-    context->deleted++;
 
     return 0;
 }
@@ -1407,7 +1440,7 @@ int sirena_lwm2m_bootstrap_delete_object(uint16_t object_id)
 {
     struct bootstrap_delete_context context = {
         .object_id = object_id,
-        .deleted = 0U,
+        .visited = 0U,
     };
     int rc;
 
@@ -1420,7 +1453,7 @@ int sirena_lwm2m_bootstrap_delete_object(uint16_t object_id)
         return rc;
     }
 
-    if (context.deleted == 0U) {
+    if (context.visited == 0U) {
         return -ENOENT;
     }
 

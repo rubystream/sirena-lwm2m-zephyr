@@ -664,6 +664,54 @@ ZTEST(sirena_lwm2m_objects, test_bootstrap_delete_protects_device)
     zassert_equal(rc, -ENOENT, "security instance not removed");
 }
 
+ZTEST(sirena_lwm2m_objects, test_bootstrap_delete_protects_the_bootstrap_account)
+{
+    struct sirena_lwm2m_provisioning bootstrap_account = {
+        .server_uri = "coap://127.0.0.1:5683",
+        .security_mode = SIRENA_LWM2M_SECURITY_MODE_NOSEC,
+        .short_server_id = 1U,
+        .lifetime = 300U,
+        .binding = "U",
+    };
+    struct sirena_lwm2m_provisioning management_account = {
+        .server_uri = "coap://127.0.0.1:5684",
+        .security_mode = SIRENA_LWM2M_SECURITY_MODE_NOSEC,
+        .short_server_id = 2U,
+        .lifetime = 600U,
+        .binding = "U",
+    };
+    struct sirena_lwm2m_instance *instance;
+    char text[64];
+    size_t length;
+    int rc;
+
+    rc = sirena_lwm2m_provision_instance(&bootstrap_account, 1U, true);
+    zassert_equal(rc, 0, "the bootstrap account provisioning failed: %d", rc);
+
+    rc = sirena_lwm2m_provision_instance(&management_account, 0U, false);
+    zassert_equal(rc, 0, "the management account provisioning failed: %d", rc);
+
+    rc = sirena_lwm2m_bootstrap_delete(SECURITY_OBJECT_ID, 1U);
+    zassert_equal(rc, -ENOTSUP, "the bootstrap account delete accepted");
+
+    rc = sirena_lwm2m_find_instance(SECURITY_OBJECT_ID, 1U, &instance);
+    zassert_equal(rc, 0, "the bootstrap account instance removed");
+
+    rc = sirena_lwm2m_bootstrap_delete_object(SECURITY_OBJECT_ID);
+    zassert_equal(rc, 0, "the security object delete failed: %d", rc);
+
+    rc = sirena_lwm2m_find_instance(SECURITY_OBJECT_ID, 1U, &instance);
+    zassert_equal(rc, 0, "the bootstrap account instance removed by the object delete");
+
+    rc = sirena_lwm2m_find_instance(SECURITY_OBJECT_ID, 0U, &instance);
+    zassert_equal(rc, -ENOENT, "the management account instance not removed");
+
+    length = sizeof(text);
+    rc = sirena_lwm2m_get_string(SECURITY_OBJECT_ID, 1U, 0U, text, &length);
+    zassert_equal(rc, 0, "the bootstrap account read failed");
+    zassert_str_equal(text, bootstrap_account.server_uri, "the bootstrap account uri changed");
+}
+
 ZTEST(sirena_lwm2m_objects, test_provisioning_keeps_every_account)
 {
     struct sirena_lwm2m_provisioning bootstrap_account = {
