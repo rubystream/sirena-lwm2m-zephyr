@@ -280,7 +280,6 @@ The bounds of the module are the limits the application has to plan for:
 | Attempts of one bootstrap call | `CONFIG_SIRENA_LWM2M_BOOTSTRAP_RETRY_COUNT` | `3` |
 | Interval between two attempts | `CONFIG_SIRENA_LWM2M_BOOTSTRAP_RETRY_INTERVAL_MS` | `1000` |
 | Time the session waits for a step | `CONFIG_SIRENA_LWM2M_BOOTSTRAP_STEP_TIMEOUT_MS` | `30000` |
-| Resources the write of the server may skip | the count in the result of the bootstrap | the resources the client does not implement |
 
 The contract of the application, the account store and the failure codes of
 every step are in the [built-in objects guide](objects.md#the-account-store-and-the-bootstrap-contract),

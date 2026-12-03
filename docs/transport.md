@@ -876,16 +876,16 @@ the attempts are exhausted, the call reports the error of the last attempt.
 
 | Error | Meaning |
 | --- | --- |
-| `-ENOENT` | There is no bootstrap account, or the material of it is missing. |
+| `-ENOENT` | There is no bootstrap account, the material of it is missing, or the server holds no profile of the endpoint. |
 | `-EINVAL` | The security mode of the bootstrap account does not fit the binding. |
 | `-ENOTSUP` | The security mode of the bootstrap account is not implemented by the binding. |
 | `-ENOMEM` | The account store is full, or a value does not fit the configured buffer. |
 | `-ETIMEDOUT` | A step of the sequence did not arrive in time, or the attempts are exhausted. |
 | `-EALREADY` | A bootstrap session is already running. |
-| `-EBADMSG` | The server answered the bootstrap request with a status the client cannot read. |
-| `-EACCES` | The server refused the bootstrap request. |
-| `-EPROTO` | The session ended without the finish, or the write of the account failed. |
-| `-EIO` | The transport failed while the session ran. |
+| `-EBADMSG` | The server refused the bootstrap request with 4.00 Bad Request. |
+| `-EACCES` | The server refused the bootstrap request with 4.03 Forbidden. |
+| `-EPROTO` | The server answered 4.12 Precondition Failed, the session ended without the finish, or the write of the account failed. |
+| `-EIO` | The transport failed while the session ran, or the server answered a status the client does not know. |
 
 ## Configuration
 
