@@ -274,33 +274,6 @@ The provisioning writes through the typed setters, so it belongs to the engine
 context as well. The application calls it before it starts the transport, when
 the engine thread does not run yet.
 
-## The bootstrap call
-
-The public call of the bootstrap interface lives in
-`sirena/lwm2m/bootstrap.h`:
-
-```c
-struct sirena_lwm2m_bootstrap_result {
-    enum sirena_lwm2m_status status;
-    uint16_t security_instance;
-    uint16_t server_instance;
-    size_t skipped;
-};
-
-int sirena_lwm2m_bootstrap(struct sirena_lwm2m_bootstrap_result *result);
-```
-
-`sirena_lwm2m_bootstrap()` starts the client-initiated bootstrap and blocks
-until the sequence ends. It returns zero when the sequence completed and the
-module registered with the account it produced, and a negative error code
-otherwise. The result carries the status of the sequence, the security instance
-and the server instance of the account the bootstrap produced, and the number of
-resources the write of the server skipped.
-
-The call is available only in a build with `CONFIG_SIRENA_LWM2M_BOOTSTRAP` set;
-the header declares it only there. It runs on the engine thread, so the
-application calls it like every other transport operation.
-
 ## The account store and the bootstrap contract
 
 The account store holds the accounts of the device in named instances. The

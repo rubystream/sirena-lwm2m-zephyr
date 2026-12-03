@@ -840,49 +840,6 @@ can match it.
 - The block-wise transfer of large payloads.
 - The MQTT Server object (id 24) and the COSE object (id 23).
 
-## The bootstrap session
-
-The bootstrap session runs over the CoAP/UDP binding and over the CoAP/DTLS
-binding. **The MQTT binding does not carry the bootstrap**: the MQTT bootstrap
-topics are out of scope for this version, and a build that enables only the
-MQTT binding cannot bootstrap.
-
-**The credentials.** The session is protected by the material of the account it
-was started from — the bootstrap account — and not by the material of the
-management account that sits next to it. The credential loader reads the
-security instance it is given
-(`sirena_lwm2m_credentials_register_instance()` in
-`src/lib/sirena_lwm2m_credentials.c`), so the session uses the pre-shared key,
-the raw public key or the certificate of the bootstrap account. The CoAP
-binding accepts the noSec mode for the bootstrap, the DTLS binding accepts the
-pre-shared key, the raw public key and the certificate mode; any other mode is
-refused with `-ENOTSUP`, and the noSec mode on the DTLS binding is refused
-with `-EINVAL`.
-
-**The snapshot.** The session keeps a snapshot of the URI it resolves and of
-the credentials it registers in the secure transport. The bootstrap server may
-delete the accounts of the device in the middle of the sequence; the session in
-flight survives it, because the address was resolved and the credentials were
-copied before the exchange started.
-
-**The bounds.** Every attempt of a bootstrap call is bounded by the response
-timeout of the binding and by the step timeout of the session
-(`CONFIG_SIRENA_LWM2M_BOOTSTRAP_STEP_TIMEOUT_MS`), and a failed attempt is
-retried up to `CONFIG_SIRENA_LWM2M_BOOTSTRAP_RETRY_COUNT` times, with
-`CONFIG_SIRENA_LWM2M_BOOTSTRAP_RETRY_INTERVAL_MS` between the attempts. When
-the attempts are exhausted, the call reports the error of the last attempt.
-
-**The error codes the application sees.**
-
-| Error | Meaning |
-| --- | --- |
-| `-ENOENT` | There is no bootstrap account, or the material of it is missing. |
-| `-EINVAL` | The security mode of the bootstrap account does not fit the binding, or the target path of a step is malformed. |
-| `-ENOTSUP` | The security mode of the bootstrap account is not implemented by the binding. |
-| `-ENOMEM` | The account store is full, or a value does not fit the configured buffer. |
-| `-ETIMEDOUT` | A step of the sequence did not arrive in time, or the attempts are exhausted. |
-| `-EALREADY` | A bootstrap session is already running. |
-
 ## Configuration
 
 | Kconfig symbol | Purpose | Default |
@@ -916,11 +873,6 @@ the attempts are exhausted, the call reports the error of the last attempt.
 | `CONFIG_SIRENA_LWM2M_MQTT_TOPIC_PREFIX_MAX` | Maximum length of the MQTT topic prefix. It cannot be longer than the topic it is part of. | 32 |
 | `CONFIG_SIRENA_LWM2M_MQTT_BUFFER_SIZE` | Size of the MQTT receive and transmit buffers. | 512 |
 | `CONFIG_SIRENA_LWM2M_MQTT_RESPONSE_TIMEOUT_MS` | Time the binding waits for a server response. | 10000 |
-| `CONFIG_SIRENA_LWM2M_BOOTSTRAP` | Compiles the bootstrap interface in. The CoAP and the DTLS binding carry it; the MQTT binding does not. | `n` |
-| `CONFIG_SIRENA_LWM2M_BOOTSTRAP_RETRY_COUNT` | Number of attempts one bootstrap call makes. | `3` |
-| `CONFIG_SIRENA_LWM2M_BOOTSTRAP_RETRY_INTERVAL_MS` | Interval between two attempts of one bootstrap call. | `1000` |
-| `CONFIG_SIRENA_LWM2M_BOOTSTRAP_STEP_TIMEOUT_MS` | Time the session waits for a step of the sequence. | `30000` |
-| `CONFIG_SIRENA_LWM2M_BOOTSTRAP_POLL_INTERVAL_MS` | Interval the session waits for the transport while a step is due. | `50` |
 
 The DTLS binding needs mbed TLS with the PSK key exchange, so the application
 enables `CONFIG_MBEDTLS` and `CONFIG_NET_SOCKETS_SOCKOPT_TLS`. The binding
@@ -960,8 +912,6 @@ which is 64 bytes by default. A request that does not fit is rejected with
   `-ENOTSUP`.
 - The SNI resource of the Security object. It belongs to the certificate
   modes.
-- The bootstrap over the MQTT binding. The MQTT bootstrap topics are out of
-  scope for this version; the CoAP and the DTLS binding carry the bootstrap.
 
 The observation, the notification and the read, write and execute operations
 are documented in [Protocol Core](protocol.md).

@@ -233,61 +233,6 @@ of a server request and the resolution of the retransmission timers.
 The status codes of the responses are listed with the operations above. The
 error codes of the API are the negative `errno` values of the table.
 
-## The bootstrap sequence
-
-The Bootstrap interface lets a device that carries no management account ask a
-bootstrap server for one. The client sends the request, the server answers with
-the steps of the sequence, and the client ends with an account it can register
-with.
-
-**What the client sends.** One CoAP request: a POST on the path `/bs` with the
-query `ep=<endpoint name>&pct=<preferred content format>`. The endpoint name
-is the one the application set with
-`sirena_lwm2m_transport_set_endpoint_name()`, the content format is the one
-the application prefers (`CONFIG_SIRENA_LWM2M_PREFERRED_CONTENT_FORMAT`).
-
-**What the server sends back.** The steps of the sequence, one request each: the
-delete of the accounts, the write of the new account, the discover and the
-finish.
-
-| Step | Request of the server | Answer of the client |
-| --- | --- | --- |
-| Delete | `DELETE /<object>[/<instance>]` | `2.02 Deleted`; `4.04 Not Found` when there was nothing to delete; `4.05 Method Not Allowed` when the object is protected |
-| Write | `PUT /<object>/<instance>` with the account | `2.04 Changed`; `4.00 Bad Request` when the payload does not decode |
-| Discover | `GET /` with `Accept: application/link-format` | `2.05 Content` with the link format of the objects the client carries; `4.04 Not Found` when the client cannot answer it |
-| Finish | `POST` without a payload | `2.04 Changed`; the session ends here |
-
-The delete of the security (0) and the server (1) objects removes their
-instances. The device object (3) is protected: a delete that names it is
-refused with `4.05 Method Not Allowed`, so the identity of the device survives
-a bootstrap. A delete that names one instance removes that instance; a delete
-that names only the object removes all of its instances.
-
-**The read-only bypass.** The management interface refuses to write a resource
-whose access mode does not allow it. The bootstrap write is the one exception:
-it writes the credentials the server hands out, and it writes them into the
-resources that are read-only on the management interface. The bypass lives on
-the bootstrap write path only — `sirena_lwm2m_set_bootstrap()` in
-`src/lib/sirena_lwm2m_object_registry.c` is the only way into it, and nothing
-but the bootstrap write application uses it. The management interface keeps its
-access modes.
-
-**The skipped resources.** A server may write resources the client does not
-implement, for example a private extension of the security object or the
-supported-server-versions resource of the server object. Such a resource is
-skipped, it is counted, and the rest of the write is applied. The count is in
-the result of the bootstrap call.
-
-**The content formats.** The client decodes the structured content formats its
-codec supports for the bootstrap write: the SenML JSON and the SenML CBOR
-record sets. A write in a format the client cannot decode is refused with
-`4.00 Bad Request`.
-
-**The failure of a step.** A step the client answers with an error does not end
-the sequence by itself: the server decides whether to continue. The discover
-is answered on a best-effort basis, so a discovery the client cannot answer
-does not abort the sequence.
-
 ## Configuration
 
 | Kconfig symbol | Purpose | Default |
@@ -302,13 +247,6 @@ does not abort the sequence.
 | `CONFIG_SIRENA_LWM2M_ENGINE_POLL_INTERVAL_MS` | Interval the engine thread polls the transport socket with. | 20 |
 | `CONFIG_SIRENA_LWM2M_COAP_MESSAGE_MAX` | Size of the buffer that holds a CoAP message. | 512 |
 | `CONFIG_SIRENA_LWM2M_LWM2M_VERSION` | The LwM2M version the client announces in the registration. | 1.2 |
-| `CONFIG_SIRENA_LWM2M_BOOTSTRAP` | Compiles the bootstrap interface in. A build without it carries none of the bootstrap code. | `n` |
-| `CONFIG_SIRENA_LWM2M_SECURITY_INSTANCES` | Number of Security (0) instances the account store holds. | `2` |
-| `CONFIG_SIRENA_LWM2M_SERVER_INSTANCES` | Number of Server (1) instances the account store holds. | `2` |
-| `CONFIG_SIRENA_LWM2M_BOOTSTRAP_RETRY_COUNT` | Number of attempts one bootstrap call makes. | `3` |
-| `CONFIG_SIRENA_LWM2M_BOOTSTRAP_RETRY_INTERVAL_MS` | Interval between two attempts of one bootstrap call. | `1000` |
-| `CONFIG_SIRENA_LWM2M_BOOTSTRAP_STEP_TIMEOUT_MS` | Time the session waits for a step of the sequence. | `30000` |
-| `CONFIG_SIRENA_LWM2M_BOOTSTRAP_POLL_INTERVAL_MS` | Interval the session waits for the transport while a step is due. | `50` |
 
 ## Not in this slice
 
@@ -321,13 +259,6 @@ does not abort the sequence.
 - The decoding of the structured content formats. The codec encodes them, but a
   single write in one of them is refused with 4.15. The composite operations
   parse the SenML JSON and SenML CBOR record sets only.
-- The server-initiated bootstrap mode. A bootstrap request that the server sends
-  to the client is classified and refused explicitly with 5.01 Not Implemented,
-  so that the server learns the reason at once instead of waiting for a
-  timeout. The mode itself is later work.
-- The factory bootstrap mode and the bootstrap from smartcard mode.
-- The bootstrap pack request, the single-payload form of the bootstrap
-  sequence.
 
 ## Tests
 

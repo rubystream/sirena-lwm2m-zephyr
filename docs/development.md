@@ -94,16 +94,8 @@ A successful run prints `sirena zephyr smoke ok`.
 | Build and run protocol tests | `npm run test:protocol` |
 | Build and run the protocol bounds tests | `npm run test:protocol-bounds` |
 | Build and run MQTT transport tests | `npm run test:mqtt` |
-| Build and run the protocol tests with the bootstrap enabled | `npm run test:protocol-bootstrap` |
-| Build and run the protocol tests with a short bootstrap step timeout | `npm run test:protocol-bootstrap-timeout` |
-| Build and run the protocol tests with the bootstrap retries | `npm run test:protocol-bootstrap-retry` |
-| Build and run the protocol tests with the bootstrap rotation | `npm run test:protocol-bootstrap-rotation` |
-| Build and run the DTLS tests with the bootstrap enabled | `npm run test:dtls-bootstrap` |
-| Build and run the sample tests with the bootstrap enabled | `npm run test:sample-bootstrap` |
 | Build the native simulator sample | `npm run build:sample` |
 | Run the native simulator sample | `npm run run:sample` |
-| Build the native simulator sample with the bootstrap flow | `npm run build:sample-bootstrap` |
-| Run the native simulator sample with the bootstrap flow | `npm run run:sample-bootstrap` |
 | Build and run the end-to-end sample tests | `npm run test:sample` |
 | Build and run the two-tier conformance harness | `npm run test:conformance` |
 | Build and run the Leshan tier of the conformance harness | `npm run test:conformance:leshan` |
