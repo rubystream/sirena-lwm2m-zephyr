@@ -1080,6 +1080,15 @@ int sirena_lwm2m_erase_account(uint16_t security_instance)
         }
     }
 
+    {
+        int written = sirena_lwm2m_set_string(SIRENA_LWM2M_SECURITY_OBJECT_ID, security_instance,
+                                               SIRENA_LWM2M_SECURITY_URI_RESOURCE, "");
+
+        if (written != 0 && written != -ENOENT) {
+            rc = written;
+        }
+    }
+
     for (i = 0U; i < ARRAY_SIZE(security_instance_resources[security_instance]); ++i) {
         if (security_instance_resources[security_instance][i].id ==
             SIRENA_LWM2M_SECURITY_BOOTSTRAP_RESOURCE) {
@@ -1466,6 +1475,17 @@ int sirena_lwm2m_objects_select_management_account(uint16_t *security_instance,
         if (sirena_lwm2m_find_instance(SIRENA_LWM2M_SERVER_OBJECT_ID,
                                        (uint16_t)i, &server_instance_ptr) != 0) {
             continue;
+        }
+
+        {
+            char uri[CONFIG_SIRENA_LWM2M_SERVER_URI_MAX + 1U];
+            size_t length = sizeof(uri);
+
+            if (sirena_lwm2m_get_string(SIRENA_LWM2M_SECURITY_OBJECT_ID, (uint16_t)i,
+                                        SIRENA_LWM2M_SECURITY_URI_RESOURCE, uri, &length) != 0 ||
+                length == 0U) {
+                continue;
+            }
         }
 
         selected_security = (uint16_t)i;

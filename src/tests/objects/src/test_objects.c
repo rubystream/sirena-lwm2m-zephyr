@@ -802,7 +802,7 @@ ZTEST(sirena_lwm2m_objects, test_erase_account_removes_the_credential_material)
 		length = sizeof(uri);
 		rc = sirena_lwm2m_get_string(SECURITY_OBJECT_ID, 0U, 0U, uri, &length);
 		zassert_equal(rc, 0, "the uri read failed");
-		zassert_true(length > 0U, "the erase removed the uri of the account");
+		zassert_equal(length, 0U, "the erase left the uri of the account");
 
 		rc = sirena_lwm2m_get_boolean(SECURITY_OBJECT_ID, 0U, 1U, &bootstrap);
 		zassert_equal(rc, 0, "the bootstrap flag read failed");

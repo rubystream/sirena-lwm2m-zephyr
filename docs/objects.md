@@ -313,12 +313,13 @@ same number. Nothing is hard-wired to an instance number.
    `sirena_lwm2m_provision_instance()` into the instance it read it from, with
    the bootstrap flag `false`. It then registers with it, without a bootstrap.
 5. The application calls `sirena_lwm2m_erase_account()` on the bootstrap
-   instance **once it has persisted what it needs**. The call removes the
-   credential material of that instance — the identity (resource 3), the trust
-   anchor or the server public key (resource 4) and the secret key or the
-   private key (resource 5) — and clears its bootstrap flag, so the instance is
-   no longer the bootstrap account. The URI of the instance survives, so the
-   application can still see which instance it was.
+   instance **once it has persisted what it needs**. The call empties that
+   instance: it removes the credential material — the identity (resource 3), the
+   trust anchor or the server public key (resource 4) and the secret key or the
+   private key (resource 5) — it clears the server URI (resource 0) and it
+   clears the bootstrap flag (resource 1), so the instance is no longer the
+   bootstrap account and it holds nothing that could authenticate. The
+   application remembers the instance number itself.
 
 **The constraints.**
 
@@ -329,7 +330,8 @@ same number. Nothing is hard-wired to an instance number.
   can retry with it. The retries inside one bootstrap call are bounded by
   `CONFIG_SIRENA_LWM2M_BOOTSTRAP_RETRY_COUNT`.
 - An erased account cannot authenticate anywhere: the credential loader refuses
-  material of length zero with `-ENOENT`.
+  material of length zero with `-ENOENT`, and the management account selection
+  skips an instance that carries no server URI.
 - A device that bootstraps again needs a fresh bootstrap account, because the
   old one is inert after the erase. The application provisions it in another
   instance, which needs room in
