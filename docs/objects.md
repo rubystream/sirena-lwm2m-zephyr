@@ -41,7 +41,11 @@ Always registered:
 
 Security resource 10 is optional in the OMNA registry but registered as always
 present here: it pairs the Security instance with the Server instance. Security
-resource 1 always reads `false` because v1 has no bootstrap server mode.
+resource 1 is the bootstrap flag of the account: it reads `false` for a
+management account and `true` for the account that reaches a bootstrap server.
+The management interface keeps it read-only. Two paths set it: the
+provisioning of an account sets the flag of the instance it writes, and the
+bootstrap write of the server clears the flag of the instance it writes.
 
 Resources registered only when the matching Kconfig symbol is enabled:
 
@@ -274,6 +278,36 @@ The provisioning writes through the typed setters, so it belongs to the engine
 context as well. The application calls it before it starts the transport, when
 the engine thread does not run yet.
 
+## The bootstrap call
+
+The public call of the bootstrap interface lives in
+`sirena/lwm2m/bootstrap.h`:
+
+```c
+struct sirena_lwm2m_bootstrap_result {
+    enum sirena_lwm2m_status status;
+    uint16_t security_instance;
+    uint16_t server_instance;
+    size_t skipped;
+};
+
+int sirena_lwm2m_bootstrap(struct sirena_lwm2m_bootstrap_result *result);
+```
+
+`sirena_lwm2m_bootstrap()` starts the client-initiated bootstrap and blocks
+until the sequence ends. It returns zero when the sequence completed and the
+module registered with the account it produced, and a negative error code
+otherwise. The result carries the status of the sequence, the security instance
+and the server instance of the account the bootstrap produced, and the number of
+resources the write of the server skipped. The steps of the sequence and the
+status codes of every step are in the
+[protocol guide](protocol.md#the-bootstrap-sequence), the contract of the
+application around the call is below.
+
+The call is available only in a build with `CONFIG_SIRENA_LWM2M_BOOTSTRAP` set;
+the header declares it only there. It runs on the engine thread, so the
+application calls it like every other transport operation.
+
 ## The account store and the bootstrap contract
 
 The account store holds the accounts of the device in named instances. The
@@ -336,6 +370,10 @@ same number. Nothing is hard-wired to an instance number.
   old one is inert after the erase. The application provisions it in another
   instance, which needs room in
   `CONFIG_SIRENA_LWM2M_SECURITY_INSTANCES`.
+- The bootstrap account survives the delete of the bootstrap sequence: LwM2M
+  1.2 keeps the bootstrap server account and the device object out of every
+  delete, so the module refuses the delete of the instance of the account and
+  keeps it when the delete names the whole security object.
 - The bootstrap is compiled out unless `CONFIG_SIRENA_LWM2M_BOOTSTRAP` is set;
   a build without it carries none of the bootstrap code. The account store and
   the instance-aware provisioning stay in every build, because the restore path
