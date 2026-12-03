@@ -95,7 +95,7 @@ static struct sirena_lwm2m_resource_entry security_resources[] = {
       .kind = SIRENA_LWM2M_RESOURCE_VALUE, .data = security_instances[0].server_uri,
       .capacity = CONFIG_SIRENA_LWM2M_SERVER_URI_MAX },
     { .id = SIRENA_LWM2M_SECURITY_BOOTSTRAP_RESOURCE, .operations = SIRENA_LWM2M_OP_READ,
-      .type = SIRENA_LWM2M_VALUE_BOOLEAN, .kind = SIRENA_LWM2M_RESOURCE_CONSTANT },
+      .type = SIRENA_LWM2M_VALUE_BOOLEAN, .kind = SIRENA_LWM2M_RESOURCE_VALUE },
     { .id = 2U, .operations = SIRENA_LWM2M_OP_READ, .type = SIRENA_LWM2M_VALUE_INTEGER,
       .kind = SIRENA_LWM2M_RESOURCE_VALUE },
     { .id = SIRENA_LWM2M_SECURITY_IDENTITY_RESOURCE, .operations = SIRENA_LWM2M_OP_READ, .type = SIRENA_LWM2M_VALUE_OPAQUE,
