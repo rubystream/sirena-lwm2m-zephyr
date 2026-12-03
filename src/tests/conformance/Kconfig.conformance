@@ -60,8 +60,6 @@ config SIRENA_LWM2M_CONFORMANCE_COMMAND_TIMEOUT_MS
 	  The harness publishes telemetry and waits for the server to observe
 	  it, to write a resource and to execute a resource.
 
-endmenu
-
 config SIRENA_LWM2M_CONFORMANCE_BOOTSTRAP
 	bool "Bootstrap the harness before it registers"
 	default n
@@ -75,3 +73,5 @@ config SIRENA_LWM2M_CONFORMANCE_BOOTSTRAP_URI
 	default "coap://192.168.0.1:5783"
 	help
 	  The URI of the bootstrap server of the platform.
+
+endmenu

@@ -29,16 +29,9 @@ class LeshanServer(ServerAdapter):
         self.stream = None
 
     def wait_until_ready(self):
-        deadline = time.time() + 180
-        while time.time() < deadline:
-            try:
-                status, _, _ = api.request_json(self.base_url, "GET", "/api/clients")
-                if status == 200:
-                    return
-            except OSError:
-                pass
-            time.sleep(0.5)
-        raise HarnessError("the Leshan server did not answer on its REST API")
+        api.wait_for_health(self.base_url, 180,
+                            "the Leshan server did not answer on its REST API",
+                            "/api/clients")
 
     def wait_for_registration(self, endpoint, timeout):
         self.endpoint = endpoint

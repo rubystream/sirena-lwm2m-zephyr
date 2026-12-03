@@ -13,6 +13,7 @@
 
 #define HARNESS_OBJECT_ID 3U
 #define HARNESS_SECURITY_OBJECT_ID 0U
+#define HARNESS_SECURITY_URI_RESOURCE 0U
 #define HARNESS_SECURITY_BOOTSTRAP_RESOURCE 1U
 #define HARNESS_INSTANCE_ID 0U
 #define HARNESS_MANUFACTURER_RESOURCE_ID 0U
@@ -231,15 +232,15 @@ static int harness_prepare(void)
 	}
 
 #if IS_ENABLED(CONFIG_SIRENA_LWM2M_CONFORMANCE_BOOTSTRAP)
-    {
-        struct sirena_lwm2m_provisioning bootstrap_account = provisioning;
+	{
+		struct sirena_lwm2m_provisioning bootstrap_account = provisioning;
 
-        bootstrap_account.server_uri = CONFIG_SIRENA_LWM2M_CONFORMANCE_BOOTSTRAP_URI;
+		bootstrap_account.server_uri = CONFIG_SIRENA_LWM2M_CONFORMANCE_BOOTSTRAP_URI;
 
-        rc = sirena_lwm2m_provision_instance(&bootstrap_account, 1U, true);
-    }
+		rc = sirena_lwm2m_provision_instance(&bootstrap_account, 1U, true);
+	}
 #else
-    rc = sirena_lwm2m_provision(&provisioning);
+	rc = sirena_lwm2m_provision(&provisioning);
 #endif
 	if (rc != 0) {
 		printk("sirena lwm2m conformance harness: the provisioning failed: %d\n", rc);
@@ -392,6 +393,8 @@ ZTEST(sirena_lwm2m_conformance, test_the_client_registers_publishes_telemetry_an
 #if IS_ENABLED(CONFIG_SIRENA_LWM2M_CONFORMANCE_BOOTSTRAP)
 	{
 		struct sirena_lwm2m_bootstrap_result result;
+		char uri[128];
+		size_t length = sizeof(uri);
 		bool bootstrap = false;
 
 		printk("sirena lwm2m conformance harness: bootstrapping with %s as %s\n",
@@ -411,6 +414,15 @@ ZTEST(sirena_lwm2m_conformance, test_the_client_registers_publishes_telemetry_an
 		zassert_true(bootstrap, "the bootstrap account did not survive the bootstrap delete");
 
 		printk("sirena lwm2m conformance harness: the bootstrap account survived the delete\n");
+
+		rc = sirena_lwm2m_get_string(HARNESS_SECURITY_OBJECT_ID, result.security_instance,
+					     HARNESS_SECURITY_URI_RESOURCE, uri, &length);
+		zassert_equal(rc, 0, "the received account read failed: %d", rc);
+		zassert_true(strcmp(uri, CONFIG_SIRENA_LWM2M_CONFORMANCE_SERVER_URI) == 0,
+			     "the received account carries the uri %s", uri);
+
+		printk("sirena lwm2m conformance harness: the received account carries the uri of the "
+		       "server\n");
 
 		rc = sirena_lwm2m_erase_account(1U);
 		zassert_equal(rc, 0, "the erase of the bootstrap account failed: %d", rc);
