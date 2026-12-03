@@ -41,7 +41,10 @@ Always registered:
 
 Security resource 10 is optional in the OMNA registry but registered as always
 present here: it pairs the Security instance with the Server instance. Security
-resource 1 always reads `false` because v1 has no bootstrap server mode.
+resource 1 is the bootstrap flag of the account: it reads `false` for a
+management account and `true` for the account that reaches a bootstrap server.
+The management interface keeps it read-only; the bootstrap write of the server
+is the one path that sets it.
 
 Resources registered only when the matching Kconfig symbol is enabled:
 
@@ -363,6 +366,10 @@ same number. Nothing is hard-wired to an instance number.
   old one is inert after the erase. The application provisions it in another
   instance, which needs room in
   `CONFIG_SIRENA_LWM2M_SECURITY_INSTANCES`.
+- The bootstrap account survives the delete of the bootstrap sequence: LwM2M
+  1.2 keeps the bootstrap server account and the device object out of every
+  delete, so the module refuses the delete of the instance of the account and
+  keeps it when the delete names the whole security object.
 - The bootstrap is compiled out unless `CONFIG_SIRENA_LWM2M_BOOTSTRAP` is set;
   a build without it carries none of the bootstrap code. The account store and
   the instance-aware provisioning stay in every build, because the restore path

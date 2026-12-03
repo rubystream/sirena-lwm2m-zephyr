@@ -252,7 +252,7 @@ finish.
 
 | Step | Request of the server | Answer of the client |
 | --- | --- | --- |
-| Delete | `DELETE /<object>[/<instance>]` | `2.02 Deleted`; `4.04 Not Found` when there was nothing to delete; `4.05 Method Not Allowed` when the object is protected |
+| Delete | `DELETE /<object>[/<instance>]` | `2.02 Deleted`; `4.04 Not Found` when there was nothing to delete; `4.05 Method Not Allowed` when the object or the target instance is protected |
 | Write | `PUT /<object>/<instance>` with the account | `2.04 Changed`; `4.00 Bad Request` when the payload does not decode |
 | Discover | `GET /` with `Accept: application/link-format` | `2.05 Content` with the link format of the objects the client carries; `4.04 Not Found` when the client cannot answer it |
 | Finish | `POST` without a payload | `2.04 Changed`; the session ends here |
@@ -262,6 +262,14 @@ instances. The device object (3) is protected: a delete that names it is
 refused with `4.05 Method Not Allowed`, so the identity of the device survives
 a bootstrap. A delete that names one instance removes that instance; a delete
 that names only the object removes all of its instances.
+
+The bootstrap server account is protected as well, as LwM2M 1.2 requires it in
+its section 6.1.7.6. A security instance whose bootstrap flag is set is the
+account that reaches the bootstrap server. A delete that names that instance is
+refused with `4.05 Method Not Allowed`, and a delete that names the whole
+security object keeps that instance and removes the other ones. The account
+keeps its place until the application erases it with
+`sirena_lwm2m_erase_account()`.
 
 **The read-only bypass.** The management interface refuses to write a resource
 whose access mode does not allow it. The bootstrap write is the one exception:
@@ -280,13 +288,28 @@ the result of the bootstrap call.
 
 **The content formats.** The client decodes the structured content formats its
 codec supports for the bootstrap write: the SenML JSON and the SenML CBOR
-record sets. A write in a format the client cannot decode is refused with
+record sets. The SenML JSON decoder reads the typed value keys of LwM2M 1.2 as
+well: `vs` for a string, `vb` for a boolean and `vd` for a base64 encoded
+opaque value. A write in a format the client cannot decode is refused with
 `4.00 Bad Request`.
+
+The bootstrap request announces SenML JSON, not the preferred content format
+of the client. The server writes the account in the format the client
+announces, and the SenML CBOR record set of the module carries its keys as
+text instead of the numeric labels of RFC 8428 table 4, so a client that
+announced CBOR could not decode the answer of a server that follows the
+standard.
 
 **The failure of a step.** A step the client answers with an error does not end
 the sequence by itself: the server decides whether to continue. The discover
 is answered on a best-effort basis, so a discovery the client cannot answer
 does not abort the sequence.
+
+**The link format of the discover.** The link format carries the Server
+instance the client registers with and the instances of the other objects. The
+bootstrap delete of the server object can remove that instance, and the link
+format then carries the Server instance that is left, so the discover of the
+sequence is answered with the objects the client carries.
 
 ## Configuration
 

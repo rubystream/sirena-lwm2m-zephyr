@@ -19,6 +19,7 @@ wire format.
 | Client under test | `src/tests/conformance/src/test_conformance.c` |
 | Orchestration of the run | `src/tests/conformance/harness.py` |
 | The adapter of a server | `src/tests/conformance/servers/` |
+| The observer of the wire | `src/tests/conformance/servers/wire.py` |
 | Build files of the client | `src/tests/conformance/CMakeLists.txt`, `src/tests/conformance/prj.conf` |
 | Configuration symbols of the harness | `src/tests/conformance/Kconfig.conformance` |
 | The version of a tier | `src/tests/conformance/prj-leshan.conf`, `src/tests/conformance/prj-sirena.conf` |
@@ -87,6 +88,12 @@ The server prints a warning on its standard error when it binds to a
 non-loopback address with the in-memory store. The warning is expected and
 does not fail the run.
 
+The same package carries the bootstrap server: the `sirena-bootstrap` command
+of the package serves the bootstrap interface on the CoAP port `5783` and its
+management REST API on the port `8090`. The `sirena-bootstrap` service of
+`compose.yml` runs it with the same image and the same network namespace as
+the management server, so both see the same addresses.
+
 ## What the harness proves
 
 Both tiers assert the same behaviours, and they assert them from the point of
@@ -110,6 +117,15 @@ view of the server:
    client answers.
 6. **Deregistration.** The server reports the deregistration of the client
    and the client stops with the exit code `0`.
+
+The Sirena tier proves one more behaviour, the bootstrap of the client, and it
+asserts it from the point of view of the bootstrap server: the server sent the
+delete, the write, the discover and the finish to the client, the server
+carries the profile of the endpoint, and the device registered with the
+lifetime and the binding of that profile. The client asserts the same flow
+from its own side: the bootstrap succeeded, the account was selected, the
+account carries the uri of the server and the registration that followed used
+it.
 
 The client under test asserts the same flow from its own side: it registers,
 it publishes telemetry to an observer, it keeps the value the server wrote and
@@ -173,7 +189,9 @@ against a server that is not part of the process.
 1. The `leshan` service of `compose.yml` runs the demo server of Leshan
    `2.0.0-M18`. It listens for CoAP on the port `5683` and serves its REST API
    on the port `8080`. The `sirena-lwm2m2` service runs the Sirena server on
-   the same two ports.
+   the same two ports, and the `sirena-bootstrap` service runs the bootstrap
+   server of the same package next to it, on the CoAP port `5783` and the REST
+   port `8090`.
 2. The `leshan-client` service shares the network namespace of the `leshan`
    service, the `sirena-client` service the one of the `sirena-lwm2m2`
    service, so both see the same addresses.
@@ -190,6 +208,11 @@ against a server that is not part of the process.
 6. The harness drives the server through its REST API: it observes the
    resource, it reads it, it writes it and it executes it. It watches the
    events of the server for the notification and the deregistration.
+7. In the Sirena tier the harness gives the bootstrap server the profile of
+   the endpoint before it starts the client, so the client never asks for a
+   bootstrap without a profile. It watches the frames of the device `zeth`
+   while the sequence runs and reads the requests the bootstrap server sends
+   to the client, so the steps of the sequence are proven from the wire.
 
 The client and the harness run at the same time: the device `zeth` only exists
 while the client runs, and the client retries its registration until the
@@ -223,6 +246,13 @@ harness reads them from the resolved configuration of that build, the `.config`
 file of the build directory, so the harness always sees the values the client
 was built with and the client and the harness cannot drift apart.
 
+The Sirena tier holds two more symbols of the harness:
+`CONFIG_SIRENA_LWM2M_CONFORMANCE_BOOTSTRAP` turns the bootstrap of the client
+on, and `CONFIG_SIRENA_LWM2M_CONFORMANCE_BOOTSTRAP_URI` names the bootstrap
+server the client asks, `coap://192.168.0.1:5783` by default. The harness
+checks that the URI the client was built with carries the port of the CoAP
+service of the bootstrap server, so the two cannot drift apart either.
+
 The version the client announces is the module symbol
 `CONFIG_SIRENA_LWM2M_LWM2M_VERSION`, which the file of the tier overrides:
 `prj-leshan.conf` sets it to `1.1` and `prj-sirena.conf` sets it to `1.2`.
@@ -252,18 +282,31 @@ instance the bootstrap server writes:
 {
   "deleteTargets": ["/0", "/1"],
   "securityInstances": [{"0": "<the server uri>", "1": false, "2": 3}],
-  "serverInstances": [{"0": 1, "1": 300, "7": "U"}]
+  "serverInstances": [{"0": 1, "1": 301, "7": "U"}]
 }
 ```
 
+The lifetime of the profile is one second more than the lifetime the client
+was built with, so the lifetime of the registration proves that the device
+registered with the account the bootstrap wrote and not with the account the
+client was provisioned with.
+
 The client under test carries a bootstrap account, asks the module to run the
 bootstrap and registers with the account it received. The harness asserts the
-behaviour from the point of view of the servers: the bootstrap server resolved
-the profile of the endpoint and the session completed, and the management
-server shows the endpoint registered with the account the bootstrap wrote. The
-client asserts the same flow from its own side: the bootstrap succeeded, the
-account was selected and the registration that followed used it, and the
-process ends with the exit code zero.
+behaviour from the point of view of the servers:
+
+- the bootstrap server carries the profile of the endpoint, and the harness
+  compares the profile it reads back with the profile it wrote;
+- the bootstrap server sent the delete, the write, the discover and the finish
+  to the client, which the harness reads from the frames of the TAP device;
+- the management server shows the endpoint registered with the lifetime and
+  the binding of the profile.
+
+The client asserts the same flow from its own side: the bootstrap succeeded,
+the account was selected, the account carries the uri of the server, the
+bootstrap account survived the delete of the security object, the registration
+that followed used the received account, and the process ends with the exit
+code zero.
 
 The Leshan tier does not prove the bootstrap: the Leshan server of the tier
 serves the management interface only, and the tier keeps proving what it

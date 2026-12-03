@@ -143,7 +143,7 @@ knows which account reaches the bootstrap server. The sample then calls
 `sirena_lwm2m_bootstrap()` of `sirena/lwm2m/bootstrap.h`, which:
 
 1. sends the bootstrap request to the bootstrap server named by the bootstrap
-   account, with the endpoint name and the preferred content format in the
+   account, with the endpoint name and the SenML JSON content format in the
    query;
 2. answers the steps of the server: the delete of the accounts, the write of
    the management account, the discover and the finish;
