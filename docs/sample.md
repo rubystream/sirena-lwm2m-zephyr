@@ -169,10 +169,10 @@ npm run test:sample-bootstrap
 run the sample itself with the bootstrap flow; the sample needs a bootstrap
 server on the address of its configuration.
 
-runs the same flow against the local in-process server of the sample suite and
-asserts that the bootstrap happened, that the registration that followed used
-the account the bootstrap produced and that the sample ended with the exit
-code zero.
+`npm run test:sample-bootstrap` runs the same flow against the local
+in-process server of the sample suite and asserts that the bootstrap happened,
+that the registration that followed used the account the bootstrap produced and
+that the sample ended with the exit code zero.
 
 ## Configuration
 
