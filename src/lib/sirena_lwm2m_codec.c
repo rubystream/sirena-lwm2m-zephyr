@@ -3133,9 +3133,29 @@ static int senml_cbor_records(const uint8_t *buf, size_t len,
 
         for (member = 0U; member < members; member++) {
             char key[8];
+            uint8_t key_major = 0U;
+            uint64_t key_arg = 0U;
 
-            if (senml_cbor_text(buf, len, &pos, key, sizeof(key)) < 0) {
+            if (read_cbor_head(buf, len, &pos, &key_major, &key_arg) != 0) {
                 return -EINVAL;
+            }
+
+            if (key_major == 3U) {
+                if (key_arg == 0U || key_arg >= sizeof(key)) {
+                    return -EINVAL;
+                }
+
+                if (key_arg > (uint64_t)(len - pos)) {
+                    return -EINVAL;
+                }
+
+                memcpy(key, buf + pos, (size_t)key_arg);
+                key[key_arg] = '\0';
+                pos += (size_t)key_arg;
+            } else if (key_major == 1U && key_arg == 1U) {
+                strcpy(key, "bn");
+            } else {
+                key[0] = '\0';
             }
 
             if (strcmp(key, "bn") == 0) {

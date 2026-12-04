@@ -477,4 +477,81 @@ ZTEST(sirena_lwm2m_codec, test_negotiate_multi_refuses_a_list_without_a_composit
     zassert_equal(selected, 0U, "a refused negotiation must not select a format");
 }
 
+ZTEST(sirena_lwm2m_codec, test_senml_cbor_decodes_the_numeric_labels)
+{
+    struct sirena_lwm2m_senml_record records[1];
+    const uint8_t payload[] = {
+        0x81, 0xA2, 0x00, 0x66, '/', '0', '/', '0', '/', '0', 0x02, 0x03
+    };
+    size_t count = ARRAY_SIZE(records);
+    int rc;
+
+    rc = sirena_lwm2m_codec_decode_senml_records(SIRENA_LWM2M_CF_SENML_CBOR, payload,
+                                                  sizeof(payload), records, &count);
+    zassert_equal(rc, 0, "the numeric senml cbor payload was refused");
+    zassert_equal(count, 1U, "unexpected record count");
+    zassert_true(records[0].has_value, "the record carries no value");
+    zassert_false(records[0].value_is_string, "the integer record is a string");
+    zassert_equal(records[0].value_length, 1U, "unexpected value length");
+    zassert_mem_equal(records[0].value, "3", 1, "unexpected value");
+}
+
+ZTEST(sirena_lwm2m_codec, test_senml_cbor_decodes_the_typed_value_keys)
+{
+    struct sirena_lwm2m_senml_record records[3];
+    const uint8_t payload[] = {
+        0x81, 0xA2, 0x00, 0x66, '/', '0', '/', '0', '/', '1', 0x03, 0x64, 't', 'r', 'u', 'e',
+        0x81, 0xA2, 0x00, 0x66, '/', '0', '/', '0', '/', '2', 0x04, 0xF4,
+        0x81, 0xA2, 0x00, 0x66, '/', '0', '/', '0', '/', '3', 0x08, 0x43, 0x01, 0x02, 0x03
+    };
+    /* The decoder expects a single array envelope, so build one instead. */
+    const uint8_t wrapped[] = {
+        0x83,
+        0xA2, 0x00, 0x66, '/', '0', '/', '0', '/', '1', 0x03, 0x64, 't', 'r', 'u', 'e',
+        0xA2, 0x00, 0x66, '/', '0', '/', '0', '/', '2', 0x04, 0xF4,
+        0xA2, 0x00, 0x66, '/', '0', '/', '0', '/', '3', 0x08, 0x43, 0x01, 0x02, 0x03
+    };
+    size_t count = ARRAY_SIZE(records);
+    const uint8_t expected[] = { 0x01, 0x02, 0x03 };
+    int rc;
+
+    (void)payload;
+
+    rc = sirena_lwm2m_codec_decode_senml_records(SIRENA_LWM2M_CF_SENML_CBOR, wrapped,
+                                                  sizeof(wrapped), records, &count);
+    zassert_equal(rc, 0, "the typed senml cbor payload was refused");
+    zassert_equal(count, 3U, "unexpected record count");
+
+    zassert_true(records[0].has_value, "the string record carries no value");
+    zassert_true(records[0].value_is_string, "the string record is not a string");
+    zassert_equal(records[0].value_length, 4U, "unexpected string length");
+    zassert_mem_equal(records[0].value, "true", 4, "unexpected string");
+
+    zassert_true(records[1].has_value, "the boolean record carries no value");
+    zassert_false(records[1].value_is_string, "the boolean record is a string");
+    zassert_equal(records[1].value_length, 5U, "unexpected boolean length");
+    zassert_mem_equal(records[1].value, "false", 5, "unexpected boolean");
+
+    zassert_true(records[2].has_value, "the opaque record carries no value");
+    zassert_equal(records[2].value_length, sizeof(expected), "unexpected opaque length");
+    zassert_mem_equal(records[2].value, expected, sizeof(expected), "unexpected opaque");
+}
+
+ZTEST(sirena_lwm2m_codec, test_senml_cbor_decodes_a_numeric_pack_base)
+{
+    struct sirena_lwm2m_senml_record records[1];
+    const uint8_t payload[] = {
+        0xA2, 0x21, 0x65, '/', '0', '/', '0', '/', 0x61, 'e',
+        0x81, 0xA2, 0x00, 0x61, '0', 0x02, 0x03
+    };
+    size_t count = ARRAY_SIZE(records);
+    int rc;
+
+    rc = sirena_lwm2m_codec_decode_senml_records(SIRENA_LWM2M_CF_SENML_CBOR, payload,
+                                                  sizeof(payload), records, &count);
+    zassert_equal(rc, 0, "the numeric pack payload was refused");
+    zassert_equal(count, 1U, "unexpected record count");
+    zassert_mem_equal(records[0].path, "/0/0/0", 6, "unexpected record path");
+}
+
 ZTEST_SUITE(sirena_lwm2m_codec, NULL, NULL, NULL, NULL, NULL);
