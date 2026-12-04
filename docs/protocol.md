@@ -304,10 +304,15 @@ opaque value. A write in a format the client cannot decode is refused with
 
 The bootstrap request announces SenML JSON, not the preferred content format
 of the client. The server writes the account in the format the client
-announces, and the SenML CBOR record set of the module carries its keys as
-text instead of the numeric labels of RFC 8428 table 4, so a client that
-announced CBOR could not decode the answer of a server that follows the
-standard.
+announces. The SenML CBOR record set of the module now reads both the numeric
+labels of RFC 8428 table 4 (base name -2, name 0, value 2, string value 3,
+boolean value 4, data value 8) and the text keys `bn`, `n`, `v`, `vs`, `vb`
+and `vd`, so a client that announced CBOR decodes the answer of a server
+that follows the standard as well as one that writes the text keys. The encoder
+keeps the text keys it already wrote, which the server reads; the opaque
+value uses the RFC 8428 data value label 8. Numeric label 5 keeps its RFC
+meaning (sum) and is not decoded as an opaque value; servers that still label
+opaque data with 5 must use the text key `vd`.
 
 **The failure of a step.** A step the client answers with an error does not end
 the sequence by itself: the server decides whether to continue. The delete and
