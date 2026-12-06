@@ -176,6 +176,9 @@ static int transport_binding_for(const char *uri, int64_t mode,
         case SIRENA_LWM2M_URI_SCHEME_COAPS:
             *binding = SIRENA_LWM2M_TRANSPORT_BINDING_DTLS;
             return 0;
+        case SIRENA_LWM2M_URI_SCHEME_COAPS_TCP:
+            *binding = SIRENA_LWM2M_TRANSPORT_BINDING_COAP_TLS;
+            return 0;
         case SIRENA_LWM2M_URI_SCHEME_MQTTS:
             *binding = SIRENA_LWM2M_TRANSPORT_BINDING_MQTT;
             return 0;
@@ -187,6 +190,9 @@ static int transport_binding_for(const char *uri, int64_t mode,
         switch (scheme) {
         case SIRENA_LWM2M_URI_SCHEME_COAPS:
             *binding = SIRENA_LWM2M_TRANSPORT_BINDING_DTLS;
+            return 0;
+        case SIRENA_LWM2M_URI_SCHEME_COAPS_TCP:
+            *binding = SIRENA_LWM2M_TRANSPORT_BINDING_COAP_TLS;
             return 0;
         case SIRENA_LWM2M_URI_SCHEME_MQTTS:
             *binding = SIRENA_LWM2M_TRANSPORT_BINDING_MQTT;
@@ -204,6 +210,9 @@ static int transport_binding_for(const char *uri, int64_t mode,
             return 0;
         case SIRENA_LWM2M_URI_SCHEME_COAP_TCP:
             *binding = SIRENA_LWM2M_TRANSPORT_BINDING_COAP_TCP;
+            return 0;
+        case SIRENA_LWM2M_URI_SCHEME_COAPS_TCP:
+            *binding = SIRENA_LWM2M_TRANSPORT_BINDING_COAP_TLS;
             return 0;
         case SIRENA_LWM2M_URI_SCHEME_MQTT:
             *binding = SIRENA_LWM2M_TRANSPORT_BINDING_MQTT;
@@ -422,6 +431,8 @@ int sirena_lwm2m_transport_start_scheme(enum sirena_lwm2m_uri_scheme scheme)
         return transport_start_binding(SIRENA_LWM2M_TRANSPORT_BINDING_DTLS);
     case SIRENA_LWM2M_URI_SCHEME_COAP_TCP:
         return transport_start_binding(SIRENA_LWM2M_TRANSPORT_BINDING_COAP_TCP);
+    case SIRENA_LWM2M_URI_SCHEME_COAPS_TCP:
+        return transport_start_binding(SIRENA_LWM2M_TRANSPORT_BINDING_COAP_TLS);
     default:
         return -ENOTSUP;
     }

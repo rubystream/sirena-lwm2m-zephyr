@@ -408,6 +408,19 @@ config SIRENA_LWM2M_TRANSPORT_COAP_TLS
 	bool "Enable the CoAP/TLS transport binding"
 	default n
 	depends on NET_SOCKETS && NET_TCP && MBEDTLS && NET_SOCKETS_SOCKOPT_TLS
+	select MBEDTLS_SSL_PROTO_TLS1_2
+	select MBEDTLS_KEY_EXCHANGE_PSK_ENABLED
+	select MBEDTLS_CIPHERSUITE_TLS_ECDHE_ECDSA_WITH_AES_128_CCM_8
+	select MBEDTLS_X509_CRT_PARSE_C
+	select MBEDTLS_KEY_EXCHANGE_ECDHE_ECDSA_ENABLED
+	select PSA_WANT_ALG_CCM
+	select PSA_WANT_ALG_HMAC
+	select PSA_WANT_ALG_SHA_256
+	select PSA_WANT_ALG_SHA_384
+	select PSA_WANT_ALG_TLS12_PRF
+	select PSA_WANT_ALG_TLS12_PSK_TO_MS
+	select PSA_WANT_KEY_TYPE_AES
+	select PSA_WANT_KEY_TYPE_DERIVE
 	help
 	  Enables the CoAP over TLS transport binding, mirroring the
 	  plain TCP binding but using a TLS socket and the X.509
@@ -468,7 +481,7 @@ config SIRENA_LWM2M_PSK_IDENTITY_MAX
 	int "Maximum size of the PSK identity"
 	default 128
 	range 1 128
-	depends on SIRENA_LWM2M_TRANSPORT_DTLS || SIRENA_LWM2M_TRANSPORT_MQTT
+	depends on SIRENA_LWM2M_TRANSPORT_DTLS || SIRENA_LWM2M_TRANSPORT_MQTT || SIRENA_LWM2M_TRANSPORT_COAP_TLS
 	help
 	  The OMA LwM2M 1.2 Transport Bindings specification requires support
 	  for PSK identities of up to 128 bytes.
@@ -477,7 +490,7 @@ config SIRENA_LWM2M_PSK_KEY_MAX
 	int "Maximum size of the PSK key"
 	default 64
 	range 1 64
-	depends on SIRENA_LWM2M_TRANSPORT_DTLS || SIRENA_LWM2M_TRANSPORT_MQTT
+	depends on SIRENA_LWM2M_TRANSPORT_DTLS || SIRENA_LWM2M_TRANSPORT_MQTT || SIRENA_LWM2M_TRANSPORT_COAP_TLS
 	help
 	  The OMA LwM2M 1.2 Transport Bindings specification requires support
 	  for PSK keys of up to 64 bytes. mbed TLS limits the key size with

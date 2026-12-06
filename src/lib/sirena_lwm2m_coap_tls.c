@@ -1176,7 +1176,7 @@ int sirena_lwm2m_coap_tls_start_engine(void)
         return rc;
     }
 
-    rc = sirena_lwm2m_exchange_server_address(&storage, SIRENA_LWM2M_URI_SCHEME_COAP_TCP);
+    rc = sirena_lwm2m_exchange_server_address(&storage, SIRENA_LWM2M_URI_SCHEME_COAPS_TCP);
     if (rc != 0) {
         return rc;
     }

@@ -12,12 +12,14 @@
 #define SIRENA_LWM2M_URI_COAP "coap://"
 #define SIRENA_LWM2M_URI_COAPS "coaps://"
 #define SIRENA_LWM2M_URI_COAP_TCP "coap+tcp://"
+#define SIRENA_LWM2M_URI_COAPS_TCP "coaps+tcp://"
 #define SIRENA_LWM2M_URI_MQTT "mqtt://"
 #define SIRENA_LWM2M_URI_MQTTS "mqtts://"
 
 #define SIRENA_LWM2M_URI_COAP_PORT 5683
 #define SIRENA_LWM2M_URI_COAPS_PORT 5684
 #define SIRENA_LWM2M_URI_COAP_TCP_PORT 5683
+#define SIRENA_LWM2M_URI_COAPS_TCP_PORT 5684
 #define SIRENA_LWM2M_URI_MQTT_PORT 1883
 #define SIRENA_LWM2M_URI_MQTTS_PORT 8883
 
@@ -32,6 +34,11 @@ int sirena_lwm2m_uri_scheme(const char *uri, enum sirena_lwm2m_uri_scheme *schem
 {
     if (uri == NULL || scheme == NULL) {
         return -EINVAL;
+    }
+
+    if (uri_has_scheme(uri, SIRENA_LWM2M_URI_COAPS_TCP)) {
+        *scheme = SIRENA_LWM2M_URI_SCHEME_COAPS_TCP;
+        return 0;
     }
 
     if (uri_has_scheme(uri, SIRENA_LWM2M_URI_COAP_TCP)) {
@@ -92,6 +99,10 @@ int sirena_lwm2m_uri_server_address_for(uint16_t security_instance,
     case SIRENA_LWM2M_URI_SCHEME_COAP_TCP:
         prefix = SIRENA_LWM2M_URI_COAP_TCP;
         port = SIRENA_LWM2M_URI_COAP_TCP_PORT;
+        break;
+    case SIRENA_LWM2M_URI_SCHEME_COAPS_TCP:
+        prefix = SIRENA_LWM2M_URI_COAPS_TCP;
+        port = SIRENA_LWM2M_URI_COAPS_TCP_PORT;
         break;
     case SIRENA_LWM2M_URI_SCHEME_COAPS:
         prefix = SIRENA_LWM2M_URI_COAPS;
