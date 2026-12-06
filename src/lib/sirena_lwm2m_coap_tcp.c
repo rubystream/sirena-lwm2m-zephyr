@@ -934,6 +934,9 @@ static int coap_tcp_poll(int timeout_ms)
         int64_t now = k_uptime_get();
         if (next_reconnect_ms > now) {
             int64_t wait = next_reconnect_ms - now;
+            if (wait > 1000) {
+                wait = 1000;
+            }
             if (wait > 0) {
                 k_msleep((uint32_t)wait);
             }
@@ -1363,7 +1366,7 @@ int sirena_lwm2m_coap_tcp_start_engine(void)
             fds.fd = client_socket;
             fds.events = ZSOCK_POLLOUT;
             fds.revents = 0;
-            ready = zsock_poll(&fds, 1, 10000);
+            ready = zsock_poll(&fds, 1, CONFIG_SIRENA_LWM2M_COAP_TCP_RESPONSE_TIMEOUT_MS);
             if (ready <= 0) {
                 (void)zsock_close(client_socket);
                 client_socket = -1;
