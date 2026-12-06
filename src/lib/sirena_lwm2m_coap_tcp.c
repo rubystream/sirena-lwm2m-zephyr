@@ -943,6 +943,12 @@ static int coap_tcp_poll(int timeout_ms)
         return 0;
     }
 
+    if (want_registration) {
+        (void)coap_tcp_try_reconnect();
+        coap_tcp_enforce_pmax();
+        return 0;
+    }
+
     frame_length = recv_frame(client_socket, buffer, sizeof(buffer), timeout_ms);
     if (frame_length < 0) {
         if (frame_length == -EMSGSIZE) {
