@@ -83,7 +83,7 @@ static int coap_register(void)
     size_t payload_length = 0U;
     int rc;
 
-    rc = sirena_lwm2m_exchange_register(request_path, sizeof(request_path),
+    rc = sirena_lwm2m_exchange_register("U", request_path, sizeof(request_path),
                                          registration_payload, sizeof(registration_payload),
                                          &payload_length);
     if (rc != 0) {
@@ -113,7 +113,7 @@ static int coap_update(void)
         return -EINVAL;
     }
 
-    rc = sirena_lwm2m_exchange_update(location_path, request_path, sizeof(request_path));
+    rc = sirena_lwm2m_exchange_update("U", location_path, request_path, sizeof(request_path));
     if (rc != 0) {
         return rc;
     }

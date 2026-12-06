@@ -357,6 +357,52 @@ config SIRENA_LWM2M_MQTT_RESPONSE_TIMEOUT_MS
 	  The binding waits for the answer of the server to the Register,
 	  the Update and the Deregister request for this time.
 
+config SIRENA_LWM2M_TRANSPORT_COAP_TCP
+	bool "Enable the CoAP/TCP transport binding"
+	default n
+	depends on NET_SOCKETS && NET_TCP
+	help
+	  Enables the CoAP over TCP transport binding (RFC 8323).
+
+config SIRENA_LWM2M_COAP_TCP_MAX_MESSAGE_SIZE
+	int "Maximum message size announced over CoAP/TCP"
+	default 512
+	range 128 8192
+	depends on SIRENA_LWM2M_TRANSPORT_COAP_TCP
+	help
+	  The maximum size of a CoAP message the TCP binding accepts. The
+	  binding announces it in its capability message, and its frame
+	  buffers are sized from it.
+
+config SIRENA_LWM2M_COAP_TCP_RESPONSE_TIMEOUT_MS
+	int "Time the binding waits for a server response in milliseconds"
+	default 10000
+	range 100 60000
+	depends on SIRENA_LWM2M_TRANSPORT_COAP_TCP
+	help
+	  The time the TCP binding waits for the answer of the server to the
+	  registration, the update and the deregistration.
+
+config SIRENA_LWM2M_COAP_TCP_PATH_MAX
+	int "Maximum length of a CoAP request path of the TCP binding"
+	default 128
+	range 32 512
+	depends on SIRENA_LWM2M_TRANSPORT_COAP_TCP
+	help
+	  The length of the request path the TCP binding builds. It has to
+	  hold the registration path with the endpoint name and the query
+	  parameters of the registration.
+
+config SIRENA_LWM2M_COAP_TCP_OPTION_VALUE_MAX
+	int "Maximum length of a CoAP option value of the TCP binding"
+	default 64
+	range 16 256
+	depends on SIRENA_LWM2M_TRANSPORT_COAP_TCP
+	help
+	  The length of a Uri-Path segment and of a Uri-Query parameter of
+	  the TCP binding. The endpoint name is carried in a query
+	  parameter, so the value has to hold the name and the "ep=" prefix.
+
 config SIRENA_LWM2M_TRANSPORT_NOSEC
 	bool "Allow the NoSec security mode"
 	default n

@@ -11,6 +11,7 @@ enum sirena_lwm2m_transport_binding {
     SIRENA_LWM2M_TRANSPORT_BINDING_COAP,
     SIRENA_LWM2M_TRANSPORT_BINDING_DTLS,
     SIRENA_LWM2M_TRANSPORT_BINDING_MQTT,
+    SIRENA_LWM2M_TRANSPORT_BINDING_COAP_TCP,
 };
 
 #if IS_ENABLED(CONFIG_SIRENA_LWM2M_TRANSPORT_COAP)
@@ -31,6 +32,12 @@ int sirena_lwm2m_dtls_stop_engine(void);
 int sirena_lwm2m_dtls_bootstrap(const struct net_sockaddr_storage *address, const char *path,
                                 uint16_t security_instance);
 #endif
+#endif
+
+#if IS_ENABLED(CONFIG_SIRENA_LWM2M_TRANSPORT_COAP_TCP)
+extern const struct sirena_lwm2m_transport_ops sirena_lwm2m_coap_tcp_transport_ops;
+int sirena_lwm2m_coap_tcp_start_engine(void);
+int sirena_lwm2m_coap_tcp_stop_engine(void);
 #endif
 
 #if IS_ENABLED(CONFIG_SIRENA_LWM2M_TRANSPORT_MQTT)

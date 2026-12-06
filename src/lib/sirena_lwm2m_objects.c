@@ -1245,12 +1245,12 @@ int sirena_lwm2m_provision(const struct sirena_lwm2m_provisioning *provisioning)
     return sirena_lwm2m_provision_instance(provisioning, 0U, false);
 }
 
+#if IS_ENABLED(CONFIG_SIRENA_LWM2M_BOOTSTRAP)
 static void security_account_clear_bootstrap(uint16_t instance_id)
 {
     security_instance_set_bootstrap(instance_id, false);
 }
 
-#if IS_ENABLED(CONFIG_SIRENA_LWM2M_BOOTSTRAP)
 static int encode_record_buffer(const struct sirena_lwm2m_bootstrap_record *record,
                                 const void **buffer, size_t *length)
 {
