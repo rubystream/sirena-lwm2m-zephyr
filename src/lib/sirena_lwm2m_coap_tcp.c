@@ -19,6 +19,7 @@
 
 static void coap_tcp_handle_request(const struct sirena_lwm2m_rfc8323_message *message, int fd);
 static void coap_tcp_answer_too_large(int fd, const uint8_t *buffer, size_t length);
+static void coap_tcp_enforce_pmax(void);
 
 static bool transport_started;
 static int client_socket = -1;
@@ -782,7 +783,7 @@ static void coap_tcp_handle_request(const struct sirena_lwm2m_rfc8323_message *m
     request.token = message->token;
     request.token_length = message->token_length;
     request.composite_supported = false;
-    request.observe_supported = false;
+    request.observe_supported = true;
 
     for (i = 0U; i < message->option_count; ++i) {
         const struct sirena_lwm2m_rfc8323_option *option = &message->options[i];
@@ -886,15 +887,156 @@ static int coap_tcp_poll(int timeout_ms)
         coap_tcp_handle_request(&message, client_socket);
     }
 
+    coap_tcp_enforce_pmax();
+
     return 0;
 }
 
+static uint8_t coap_tcp_notify_payload[CONFIG_SIRENA_LWM2M_PROTOCOL_PAYLOAD_MAX];
+
 static int coap_tcp_notify(uint16_t object_id, uint16_t instance_id, uint16_t resource_id)
 {
-    (void)object_id;
-    (void)instance_id;
-    (void)resource_id;
-    return -ENOTSUP;
+    size_t i;
+    int sent = 0;
+
+    if (client_socket < 0) {
+        return -ENOTSUP;
+    }
+
+    for (i = 0U; i < CONFIG_SIRENA_LWM2M_MAX_OBSERVATIONS; ++i) {
+        struct sirena_lwm2m_endpoint_observer *observer = sirena_lwm2m_endpoint_observer_at(i);
+        size_t length = sizeof(coap_tcp_notify_payload);
+        static uint8_t observe_seq[2];
+        static uint8_t content_format[2];
+        int rc;
+
+        if (observer == NULL || !observer->used) {
+            continue;
+        }
+
+        if (observer->object_id != object_id || observer->instance_id != instance_id ||
+            observer->resource_id != resource_id) {
+            continue;
+        }
+
+        {
+            struct sirena_lwm2m_resource_attributes notify_attrs;
+            int64_t now = k_uptime_get();
+
+            if (sirena_lwm2m_get_resource_attributes(object_id, instance_id, resource_id,
+                                                     &notify_attrs) == 0 &&
+                notify_attrs.has_pmin && observer->last_notify_ms != 0 &&
+                (now - observer->last_notify_ms) < (int64_t)notify_attrs.pmin * 1000) {
+                continue;
+            }
+        }
+
+        rc = sirena_lwm2m_protocol_read(object_id, instance_id, resource_id,
+                                        observer->content_format, coap_tcp_notify_payload, &length);
+        if (rc != 0) {
+            continue;
+        }
+
+        observer->sequence++;
+
+        {
+            static uint8_t buffer[CONFIG_SIRENA_LWM2M_COAP_TCP_MAX_MESSAGE_SIZE];
+            static struct sirena_lwm2m_rfc8323_message reply;
+            size_t encoded_length = 0U;
+            struct sirena_lwm2m_rfc8323_option *option;
+
+            memset(&reply, 0, sizeof(reply));
+            reply.code = COAP_RESPONSE_CODE_CONTENT;
+            reply.token = observer->token;
+            reply.token_length = observer->token_length;
+            reply.payload = coap_tcp_notify_payload;
+            reply.payload_length = length;
+
+            observe_seq[0] = (uint8_t)((observer->sequence >> 8) & 0xFFU);
+            observe_seq[1] = (uint8_t)(observer->sequence & 0xFFU);
+            option = &reply.options[reply.option_count++];
+            option->number = SIRENA_LWM2M_COAP_OPTION_OBSERVE;
+            option->length = 2U;
+            option->value = observe_seq;
+
+            if (observer->content_format > 0xFFU) {
+                content_format[0] = (uint8_t)((observer->content_format >> 8) & 0xFFU);
+                content_format[1] = (uint8_t)(observer->content_format & 0xFFU);
+                reply.options[reply.option_count].length = 2U;
+            } else if (observer->content_format > 0U) {
+                content_format[0] = (uint8_t)(observer->content_format & 0xFFU);
+                reply.options[reply.option_count].length = 1U;
+            } else {
+                reply.options[reply.option_count].length = 0U;
+            }
+            reply.options[reply.option_count].number = SIRENA_LWM2M_COAP_OPTION_CONTENT_FORMAT;
+            reply.options[reply.option_count].value = content_format;
+            reply.option_count++;
+
+            rc = sirena_lwm2m_rfc8323_encode(&reply, buffer, sizeof(buffer), &encoded_length);
+            if (rc != 0) {
+                continue;
+            }
+
+            rc = send_all(client_socket, buffer, encoded_length);
+            if (rc < 0) {
+                continue;
+            }
+        }
+
+        observer->last_notify_ms = k_uptime_get();
+        sent++;
+    }
+
+    return sent;
+}
+
+static void coap_tcp_enforce_pmax(void)
+{
+    size_t i;
+    bool handled[CONFIG_SIRENA_LWM2M_MAX_OBSERVATIONS] = { false };
+
+    for (i = 0U; i < CONFIG_SIRENA_LWM2M_MAX_OBSERVATIONS; ++i) {
+        struct sirena_lwm2m_endpoint_observer *observer = sirena_lwm2m_endpoint_observer_at(i);
+        struct sirena_lwm2m_resource_attributes attrs;
+        int64_t now;
+        size_t j;
+        bool already = false;
+
+        if (observer == NULL || !observer->used) {
+            continue;
+        }
+
+        if (sirena_lwm2m_get_resource_attributes(observer->object_id, observer->instance_id,
+                                                 observer->resource_id, &attrs) != 0 ||
+            !attrs.has_pmax || observer->last_notify_ms == 0) {
+            continue;
+        }
+
+        now = k_uptime_get();
+        if (now - observer->last_notify_ms < (int64_t)attrs.pmax * 1000) {
+            continue;
+        }
+
+        for (j = 0U; j < i; ++j) {
+            struct sirena_lwm2m_endpoint_observer *previous = sirena_lwm2m_endpoint_observer_at(j);
+
+            if (handled[j] && previous != NULL && previous->used &&
+                previous->object_id == observer->object_id &&
+                previous->instance_id == observer->instance_id &&
+                previous->resource_id == observer->resource_id) {
+                already = true;
+                break;
+            }
+        }
+        if (already) {
+            continue;
+        }
+
+        (void)coap_tcp_notify(observer->object_id, observer->instance_id,
+                              observer->resource_id);
+        handled[i] = true;
+    }
 }
 
 static int coap_tcp_send(const struct sirena_lwm2m_send_record *records, size_t count)
