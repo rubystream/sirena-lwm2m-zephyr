@@ -9,6 +9,7 @@
 #include <sirena/lwm2m/transport.h>
 #include <zephyr/kernel.h>
 #include <zephyr/net/socket.h>
+#include <zephyr/posix/fcntl.h>
 #include <zephyr/net/net_ip.h>
 #include <errno.h>
 #include <stdio.h>
@@ -597,6 +598,11 @@ static int coap_tcp_register(void)
                                          registration_payload, sizeof(registration_payload),
                                          &payload_length);
     if (rc != 0) {
+        want_registration = true;
+        registered_locally = false;
+        (void)sirena_lwm2m_transport_mark_unregistered();
+        next_reconnect_ms = k_uptime_get() + (int64_t)reconnect_backoff_ms;
+        reconnect_scheduled = true;
         return rc;
     }
 
@@ -605,6 +611,15 @@ static int coap_tcp_register(void)
                           (const uint8_t *)registration_payload, payload_length, location_path,
                           sizeof(location_path));
     if (rc != 0) {
+        if (client_socket < 0) {
+            coap_tcp_connection_lost();
+        } else {
+            want_registration = true;
+            registered_locally = false;
+            (void)sirena_lwm2m_transport_mark_unregistered();
+            next_reconnect_ms = k_uptime_get() + (int64_t)reconnect_backoff_ms;
+            reconnect_scheduled = true;
+        }
         return rc;
     }
 
@@ -916,6 +931,13 @@ static int coap_tcp_poll(int timeout_ms)
     int frame_length;
 
     if (client_socket < 0) {
+        int64_t now = k_uptime_get();
+        if (next_reconnect_ms > now) {
+            int64_t wait = next_reconnect_ms - now;
+            if (wait > 0) {
+                k_msleep((uint32_t)wait);
+            }
+        }
         (void)coap_tcp_try_reconnect();
         coap_tcp_enforce_pmax();
         return 0;
@@ -1208,7 +1230,32 @@ static int coap_tcp_try_reconnect(void)
     int rc;
 
     if (client_socket >= 0) {
-        return 0;
+        if (!want_registration) {
+            return 0;
+        }
+
+        if (next_reconnect_ms != 0 && k_uptime_get() < next_reconnect_ms) {
+            return -EAGAIN;
+        }
+
+        reconnect_scheduled = false;
+
+        rc = coap_tcp_register();
+        if (rc == 0) {
+            want_registration = false;
+            registered_locally = true;
+            reconnect_backoff_ms = COAP_TCP_RECONNECT_BACKOFF_MIN_MS;
+            next_reconnect_ms = 0;
+            return 0;
+        }
+
+        reconnect_backoff_ms *= 2U;
+        if (reconnect_backoff_ms > COAP_TCP_RECONNECT_BACKOFF_MAX_MS) {
+            reconnect_backoff_ms = COAP_TCP_RECONNECT_BACKOFF_MAX_MS;
+        }
+        next_reconnect_ms = k_uptime_get() + (int64_t)reconnect_backoff_ms;
+        reconnect_scheduled = true;
+        return rc;
     }
 
     if (next_reconnect_ms != 0 && k_uptime_get() < next_reconnect_ms) {
@@ -1233,6 +1280,8 @@ static int coap_tcp_try_reconnect(void)
         if (rc == 0) {
             want_registration = false;
             registered_locally = true;
+            reconnect_backoff_ms = COAP_TCP_RECONNECT_BACKOFF_MIN_MS;
+            next_reconnect_ms = 0;
         } else {
             next_reconnect_ms = k_uptime_get() + (int64_t)reconnect_backoff_ms;
             reconnect_scheduled = true;
@@ -1275,12 +1324,63 @@ int sirena_lwm2m_coap_tcp_start_engine(void)
 
     recv_used = 0U;
 
+    {
+        struct timeval receive_timeout = {
+            .tv_sec = CONFIG_SIRENA_LWM2M_COAP_TCP_RESPONSE_TIMEOUT_MS / 1000,
+            .tv_usec = (CONFIG_SIRENA_LWM2M_COAP_TCP_RESPONSE_TIMEOUT_MS % 1000) * 1000,
+        };
+
+        (void)zsock_setsockopt(client_socket, SOL_SOCKET, SO_RCVTIMEO, &receive_timeout,
+                               sizeof(receive_timeout));
+    }
+
     server = (struct net_sockaddr *)&storage;
-    rc = zsock_connect(client_socket, server, sizeof(struct net_sockaddr_in));
-    if (rc != 0) {
-        (void)zsock_close(client_socket);
-        client_socket = -1;
-        return -errno;
+
+    {
+        int flags = zsock_fcntl(client_socket, F_GETFL, 0);
+
+        if (flags >= 0) {
+            (void)zsock_fcntl(client_socket, F_SETFL, flags | O_NONBLOCK);
+        }
+
+        rc = zsock_connect(client_socket, server, sizeof(struct net_sockaddr_in));
+        if (rc != 0 && errno != EINPROGRESS) {
+            (void)zsock_close(client_socket);
+            client_socket = -1;
+            return -errno;
+        }
+
+        if (rc != 0) {
+            struct zsock_pollfd fds;
+            int ready;
+
+            fds.fd = client_socket;
+            fds.events = ZSOCK_POLLOUT;
+            fds.revents = 0;
+            ready = zsock_poll(&fds, 1, 10000);
+            if (ready <= 0) {
+                (void)zsock_close(client_socket);
+                client_socket = -1;
+                return ready == 0 ? -ETIMEDOUT : -errno;
+            }
+
+            {
+                int socket_error = 0;
+                socklen_t length = sizeof(socket_error);
+
+                (void)zsock_getsockopt(client_socket, SOL_SOCKET, SO_ERROR, &socket_error, &length);
+                if (socket_error != 0) {
+                    (void)zsock_close(client_socket);
+                    client_socket = -1;
+                    return -socket_error;
+                }
+            }
+        }
+
+        flags = zsock_fcntl(client_socket, F_GETFL, 0);
+        if (flags >= 0) {
+            (void)zsock_fcntl(client_socket, F_SETFL, flags & ~O_NONBLOCK);
+        }
     }
 
     rc = csm_exchange();
