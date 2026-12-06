@@ -9,6 +9,7 @@
 #include <sirena/lwm2m/transport.h>
 #include <zephyr/kernel.h>
 #include <zephyr/net/socket.h>
+#include <zephyr/posix/fcntl.h>
 #include <zephyr/net/net_ip.h>
 #include <errno.h>
 #include <stdio.h>
@@ -17,9 +18,13 @@
 #define SIRENA_LWM2M_SECURITY_OBJECT_ID 0U
 #define SIRENA_LWM2M_SECURITY_MODE_RESOURCE 2U
 
+#define COAP_TCP_RECONNECT_BACKOFF_MIN_MS 1000U
+#define COAP_TCP_RECONNECT_BACKOFF_MAX_MS 30000U
+
 static void coap_tcp_handle_request(const struct sirena_lwm2m_rfc8323_message *message, int fd);
 static void coap_tcp_answer_too_large(int fd, const uint8_t *buffer, size_t length);
 static void coap_tcp_enforce_pmax(void);
+static int coap_tcp_try_reconnect(void);
 static bool coap_tcp_has_option(const struct sirena_lwm2m_rfc8323_message *message, uint16_t number);
 
 static bool transport_started;
@@ -29,6 +34,11 @@ static char request_path[CONFIG_SIRENA_LWM2M_COAP_TCP_PATH_MAX + 1U];
 static char registration_payload[CONFIG_SIRENA_LWM2M_REGISTRATION_PAYLOAD_MAX + 1U];
 static uint32_t token_counter = 0x12345678U;
 static bool capability_answered;
+static bool registered_locally;
+static bool want_registration;
+static bool reconnect_scheduled;
+static uint32_t reconnect_backoff_ms = COAP_TCP_RECONNECT_BACKOFF_MIN_MS;
+static int64_t next_reconnect_ms;
 static uint8_t observe_value[2];
 static uint8_t content_format_value[2];
 
@@ -191,7 +201,10 @@ static int recv_frame(int fd, uint8_t *out, size_t capacity, int timeout_ms)
                 ssize_t chunk = zsock_recv(fd, recv_buffer + recv_used,
                                            sizeof(recv_buffer) - recv_used, 0);
 
-                if (chunk <= 0) {
+                if (chunk == 0) {
+                    return -ECONNRESET;
+                }
+                if (chunk < 0) {
                     return -errno;
                 }
                 recv_used += (size_t)chunk;
@@ -291,6 +304,26 @@ static bool coap_tcp_is_request(const struct sirena_lwm2m_rfc8323_message *messa
     return message->code >= COAP_METHOD_GET && message->code <= COAP_METHOD_IPATCH;
 }
 
+static void coap_tcp_connection_lost(void)
+{
+    if (client_socket >= 0) {
+        (void)zsock_close(client_socket);
+        client_socket = -1;
+    }
+
+    recv_used = 0U;
+    capability_answered = false;
+    if (registered_locally) {
+        want_registration = true;
+        registered_locally = false;
+    }
+    location_path[0] = '\0';
+    transport_started = false;
+    reconnect_scheduled = true;
+    (void)sirena_lwm2m_transport_mark_unregistered();
+    next_reconnect_ms = k_uptime_get() + (int64_t)reconnect_backoff_ms;
+}
+
 static void coap_tcp_handle_signalling(const struct sirena_lwm2m_rfc8323_message *message)
 {
     switch (message->code) {
@@ -302,6 +335,10 @@ static void coap_tcp_handle_signalling(const struct sirena_lwm2m_rfc8323_message
         break;
     case SIRENA_LWM2M_RFC8323_CODE_PING:
         (void)coap_tcp_send_pong(message);
+        break;
+    case SIRENA_LWM2M_RFC8323_CODE_RELEASE:
+    case SIRENA_LWM2M_RFC8323_CODE_ABORT:
+        coap_tcp_connection_lost();
         break;
     default:
         break;
@@ -561,6 +598,11 @@ static int coap_tcp_register(void)
                                          registration_payload, sizeof(registration_payload),
                                          &payload_length);
     if (rc != 0) {
+        want_registration = true;
+        registered_locally = false;
+        (void)sirena_lwm2m_transport_mark_unregistered();
+        next_reconnect_ms = k_uptime_get() + (int64_t)reconnect_backoff_ms;
+        reconnect_scheduled = true;
         return rc;
     }
 
@@ -569,12 +611,25 @@ static int coap_tcp_register(void)
                           (const uint8_t *)registration_payload, payload_length, location_path,
                           sizeof(location_path));
     if (rc != 0) {
+        if (client_socket < 0) {
+            coap_tcp_connection_lost();
+        } else {
+            want_registration = true;
+            registered_locally = false;
+            (void)sirena_lwm2m_transport_mark_unregistered();
+            next_reconnect_ms = k_uptime_get() + (int64_t)reconnect_backoff_ms;
+            reconnect_scheduled = true;
+        }
         return rc;
     }
 
     if (location_path[0] == '\0') {
         return -EPROTO;
     }
+
+    registered_locally = true;
+    want_registration = false;
+    (void)sirena_lwm2m_transport_mark_registered();
 
     return 0;
 }
@@ -608,6 +663,8 @@ static int coap_tcp_deregister(void)
                           COAP_CONTENT_FORMAT_APP_LINK_FORMAT, NULL, 0U, NULL, 0U);
     if (rc == 0) {
         location_path[0] = '\0';
+        registered_locally = false;
+        want_registration = false;
     }
 
     return rc;
@@ -874,6 +931,23 @@ static int coap_tcp_poll(int timeout_ms)
     int frame_length;
 
     if (client_socket < 0) {
+        int64_t now = k_uptime_get();
+        if (next_reconnect_ms > now) {
+            int64_t wait = next_reconnect_ms - now;
+            if (wait > 1000) {
+                wait = 1000;
+            }
+            if (wait > 0) {
+                k_msleep((uint32_t)wait);
+            }
+        }
+        (void)coap_tcp_try_reconnect();
+        coap_tcp_enforce_pmax();
+        return 0;
+    }
+
+    if (want_registration) {
+        (void)coap_tcp_try_reconnect();
         coap_tcp_enforce_pmax();
         return 0;
     }
@@ -882,7 +956,14 @@ static int coap_tcp_poll(int timeout_ms)
     if (frame_length < 0) {
         if (frame_length == -EMSGSIZE) {
             coap_tcp_answer_too_large(client_socket, recv_buffer, recv_oversized);
+            coap_tcp_enforce_pmax();
+            return 0;
         }
+        if (frame_length == -ETIMEDOUT) {
+            coap_tcp_enforce_pmax();
+            return 0;
+        }
+        coap_tcp_connection_lost();
         coap_tcp_enforce_pmax();
         return 0;
     }
@@ -1153,6 +1234,73 @@ static int csm_exchange(void)
     }
 }
 
+static int coap_tcp_try_reconnect(void)
+{
+    int rc;
+
+    if (client_socket >= 0) {
+        if (!want_registration) {
+            return 0;
+        }
+
+        if (next_reconnect_ms != 0 && k_uptime_get() < next_reconnect_ms) {
+            return -EAGAIN;
+        }
+
+        reconnect_scheduled = false;
+
+        rc = coap_tcp_register();
+        if (rc == 0) {
+            want_registration = false;
+            registered_locally = true;
+            reconnect_backoff_ms = COAP_TCP_RECONNECT_BACKOFF_MIN_MS;
+            next_reconnect_ms = 0;
+            return 0;
+        }
+
+        reconnect_backoff_ms *= 2U;
+        if (reconnect_backoff_ms > COAP_TCP_RECONNECT_BACKOFF_MAX_MS) {
+            reconnect_backoff_ms = COAP_TCP_RECONNECT_BACKOFF_MAX_MS;
+        }
+        next_reconnect_ms = k_uptime_get() + (int64_t)reconnect_backoff_ms;
+        reconnect_scheduled = true;
+        return rc;
+    }
+
+    if (next_reconnect_ms != 0 && k_uptime_get() < next_reconnect_ms) {
+        return -EAGAIN;
+    }
+
+    reconnect_scheduled = false;
+
+    rc = sirena_lwm2m_coap_tcp_start_engine();
+    if (rc != 0) {
+        reconnect_backoff_ms *= 2U;
+        if (reconnect_backoff_ms > COAP_TCP_RECONNECT_BACKOFF_MAX_MS) {
+            reconnect_backoff_ms = COAP_TCP_RECONNECT_BACKOFF_MAX_MS;
+        }
+        next_reconnect_ms = k_uptime_get() + (int64_t)reconnect_backoff_ms;
+        reconnect_scheduled = true;
+        return rc;
+    }
+
+    if (want_registration) {
+        rc = coap_tcp_register();
+        if (rc == 0) {
+            want_registration = false;
+            registered_locally = true;
+            reconnect_backoff_ms = COAP_TCP_RECONNECT_BACKOFF_MIN_MS;
+            next_reconnect_ms = 0;
+        } else {
+            next_reconnect_ms = k_uptime_get() + (int64_t)reconnect_backoff_ms;
+            reconnect_scheduled = true;
+            return rc;
+        }
+    }
+
+    return 0;
+}
+
 int sirena_lwm2m_coap_tcp_start_engine(void)
 {
     struct net_sockaddr_storage storage;
@@ -1185,12 +1333,63 @@ int sirena_lwm2m_coap_tcp_start_engine(void)
 
     recv_used = 0U;
 
+    {
+        struct timeval receive_timeout = {
+            .tv_sec = CONFIG_SIRENA_LWM2M_COAP_TCP_RESPONSE_TIMEOUT_MS / 1000,
+            .tv_usec = (CONFIG_SIRENA_LWM2M_COAP_TCP_RESPONSE_TIMEOUT_MS % 1000) * 1000,
+        };
+
+        (void)zsock_setsockopt(client_socket, SOL_SOCKET, SO_RCVTIMEO, &receive_timeout,
+                               sizeof(receive_timeout));
+    }
+
     server = (struct net_sockaddr *)&storage;
-    rc = zsock_connect(client_socket, server, sizeof(struct net_sockaddr_in));
-    if (rc != 0) {
-        (void)zsock_close(client_socket);
-        client_socket = -1;
-        return -errno;
+
+    {
+        int flags = zsock_fcntl(client_socket, F_GETFL, 0);
+
+        if (flags >= 0) {
+            (void)zsock_fcntl(client_socket, F_SETFL, flags | O_NONBLOCK);
+        }
+
+        rc = zsock_connect(client_socket, server, sizeof(struct net_sockaddr_in));
+        if (rc != 0 && errno != EINPROGRESS) {
+            (void)zsock_close(client_socket);
+            client_socket = -1;
+            return -errno;
+        }
+
+        if (rc != 0) {
+            struct zsock_pollfd fds;
+            int ready;
+
+            fds.fd = client_socket;
+            fds.events = ZSOCK_POLLOUT;
+            fds.revents = 0;
+            ready = zsock_poll(&fds, 1, CONFIG_SIRENA_LWM2M_COAP_TCP_RESPONSE_TIMEOUT_MS);
+            if (ready <= 0) {
+                (void)zsock_close(client_socket);
+                client_socket = -1;
+                return ready == 0 ? -ETIMEDOUT : -errno;
+            }
+
+            {
+                int socket_error = 0;
+                socklen_t length = sizeof(socket_error);
+
+                (void)zsock_getsockopt(client_socket, SOL_SOCKET, SO_ERROR, &socket_error, &length);
+                if (socket_error != 0) {
+                    (void)zsock_close(client_socket);
+                    client_socket = -1;
+                    return -socket_error;
+                }
+            }
+        }
+
+        flags = zsock_fcntl(client_socket, F_GETFL, 0);
+        if (flags >= 0) {
+            (void)zsock_fcntl(client_socket, F_SETFL, flags & ~O_NONBLOCK);
+        }
     }
 
     rc = csm_exchange();
@@ -1202,6 +1401,9 @@ int sirena_lwm2m_coap_tcp_start_engine(void)
 
     sirena_lwm2m_endpoint_observers_reset();
     transport_started = true;
+    reconnect_backoff_ms = COAP_TCP_RECONNECT_BACKOFF_MIN_MS;
+    reconnect_scheduled = false;
+    next_reconnect_ms = 0;
     return 0;
 }
 

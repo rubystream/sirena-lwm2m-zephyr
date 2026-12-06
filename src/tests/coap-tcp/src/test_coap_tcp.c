@@ -400,6 +400,10 @@ struct peer_record {
     struct peer_answer answers[PEER_ANSWER_MAX];
     uint8_t answer_count;
     volatile bool registration_seen;
+    volatile uint8_t registration_count;
+    volatile uint8_t connection_count;
+    volatile bool connection_closed;
+    volatile bool close_connection;
     volatile bool update_seen;
     volatile bool deregistration_seen;
     volatile bool pong_seen;
@@ -427,6 +431,7 @@ static K_SEM_DEFINE(peer_event, 0, 8);
 static K_THREAD_STACK_DEFINE(peer_stack, PEER_STACK_SIZE);
 static struct k_thread peer_thread;
 static int peer_listen_socket = -1;
+static int peer_client_socket = -1;
 static char peer_server_uri[64];
 
 static void peer_path(const struct sirena_lwm2m_rfc8323_message *message, char *path, size_t capacity)
@@ -765,6 +770,7 @@ static void peer_handle(const struct sirena_lwm2m_rfc8323_message *message, int 
         if (strcmp(path, "/rd") == 0) {
             kind = PEER_KIND_REGISTRATION;
             peer.registration_seen = true;
+    peer.registration_count++;
             peer.registration_code = message->code;
             memcpy(peer.registration_path, path, strlen(path) + 1U);
             peer.registration_query_count = query_count;
@@ -898,60 +904,92 @@ static void peer_thread_entry(void *first, void *second, void *third)
     (void)second;
     (void)third;
 
-    fd = zsock_accept(peer_listen_socket, (struct net_sockaddr *)&address, &address_length);
-    if (fd < 0) {
-        peer_fail();
-        return;
-    }
-
     while (true) {
-        struct sirena_lwm2m_rfc8323_message message;
-        size_t frame_length = 0U;
-        int rc;
-
-        while (true) {
-            if (used > 0U) {
-                rc = sirena_lwm2m_rfc8323_frame_size(buffer, used, &frame_length);
-                if (rc == 0) {
-                    break;
-                }
-
-                if (rc != -ENOMEM) {
-                    peer_fail();
-                    (void)zsock_close(fd);
-                    return;
-                }
-            }
-
-            if (used >= sizeof(buffer)) {
-                peer_fail();
-                (void)zsock_close(fd);
-                return;
-            }
-
-            {
-                ssize_t chunk = zsock_recv(fd, buffer + used, sizeof(buffer) - used, 0);
-
-                if (chunk <= 0) {
-                    (void)zsock_close(fd);
-                    return;
-                }
-
-                used += (size_t)chunk;
-            }
-        }
-
-        rc = sirena_lwm2m_rfc8323_decode(buffer, frame_length, &message);
-        if (rc != 0) {
+        fd = zsock_accept(peer_listen_socket, (struct net_sockaddr *)&address, &address_length);
+        if (fd < 0) {
             peer_fail();
-            (void)zsock_close(fd);
             return;
         }
 
-        peer_handle(&message, fd);
+        peer_client_socket = fd;
+        peer.connection_count++;
+        peer.connection_closed = false;
+        used = 0U;
 
-        memmove(buffer, buffer + frame_length, used - frame_length);
-        used -= frame_length;
+        while (true) {
+            struct sirena_lwm2m_rfc8323_message message;
+            size_t frame_length = 0U;
+            int rc;
+
+            if (peer.close_connection) {
+                peer.close_connection = false;
+                (void)zsock_close(fd);
+                peer_client_socket = -1;
+                peer.connection_closed = true;
+                break;
+            }
+
+            while (true) {
+                if (used > 0U) {
+                    rc = sirena_lwm2m_rfc8323_frame_size(buffer, used, &frame_length);
+                    if (rc == 0) {
+                        break;
+                    }
+
+                    if (rc != -ENOMEM) {
+                        peer_fail();
+                        (void)zsock_close(fd);
+                        peer_client_socket = -1;
+                        return;
+                    }
+                }
+
+                if (used >= sizeof(buffer)) {
+                    peer_fail();
+                    (void)zsock_close(fd);
+                    peer_client_socket = -1;
+                    return;
+                }
+
+                {
+                    ssize_t chunk = zsock_recv(fd, buffer + used, sizeof(buffer) - used, 0);
+
+                    if (chunk <= 0) {
+                        (void)zsock_close(fd);
+                        peer_client_socket = -1;
+                        peer.connection_closed = true;
+                        break;
+                    }
+
+                    used += (size_t)chunk;
+                }
+            }
+
+            if (peer_client_socket < 0) {
+                break;
+            }
+
+            rc = sirena_lwm2m_rfc8323_decode(buffer, frame_length, &message);
+            if (rc != 0) {
+                peer_fail();
+                (void)zsock_close(fd);
+                peer_client_socket = -1;
+                break;
+            }
+
+            peer_handle(&message, fd);
+
+            if (peer.close_connection) {
+                peer.close_connection = false;
+                (void)zsock_close(fd);
+                peer_client_socket = -1;
+                peer.connection_closed = true;
+                break;
+            }
+
+            memmove(buffer, buffer + frame_length, used - frame_length);
+            used -= frame_length;
+        }
     }
 }
 
@@ -1046,6 +1084,11 @@ static void peer_after(void *fixture)
 
     (void)sirena_lwm2m_coap_tcp_stop();
 
+    if (peer_client_socket >= 0) {
+        (void)zsock_close(peer_client_socket);
+        peer_client_socket = -1;
+    }
+
     if (peer_listen_socket >= 0) {
         (void)zsock_close(peer_listen_socket);
         peer_listen_socket = -1;
@@ -1076,6 +1119,45 @@ ZTEST(sirena_lwm2m_coap_tcp_peer, test_send_over_the_connection)
 
     zassert_true(peer_wait_for(&peer.send_seen, PEER_TIMEOUT_MS), "the peer saw no send");
     zassert_equal(peer.send_code, PEER_CODE_POST, "the send is not a POST");
+}
+
+ZTEST(sirena_lwm2m_coap_tcp_peer, test_reconnects_after_a_closed_connection)
+{
+    int rc;
+    int socket_to_close;
+    int64_t deadline;
+
+    if (peer_start_rc != 0) {
+        ztest_test_skip();
+    }
+
+    rc = sirena_lwm2m_transport_register();
+    zassert_equal(rc, 0, "register failed: %d", rc);
+    zassert_true(peer.registration_seen, "the peer saw no registration");
+    zassert_equal(peer.connection_count, 1, "unexpected connection count");
+    zassert_equal(peer.registration_count, 1, "unexpected registration count");
+
+    socket_to_close = peer_client_socket;
+    peer_client_socket = -1;
+    if (socket_to_close >= 0) {
+        (void)zsock_close(socket_to_close);
+    }
+
+    deadline = k_uptime_get() + PEER_TIMEOUT_MS;
+    while (peer.connection_count < 2U && k_uptime_get() < deadline) {
+        k_msleep(20);
+    }
+    zassert_true(peer.connection_count >= 2U, "the peer did not accept a second connection");
+
+    deadline = k_uptime_get() + PEER_TIMEOUT_MS;
+    while (peer.registration_count < 2U && k_uptime_get() < deadline) {
+        k_msleep(20);
+    }
+    zassert_true(peer.registration_count >= 2U, "the peer saw no second registration");
+    zassert_true(peer.registration_seen, "the peer lost the registration state");
+
+    rc = sirena_lwm2m_transport_register();
+    zassert_equal(rc, 0, "second register failed: %d", rc);
 }
 
 ZTEST_SUITE(sirena_lwm2m_coap_tcp_peer, NULL, peer_setup, peer_before, peer_after, NULL);
