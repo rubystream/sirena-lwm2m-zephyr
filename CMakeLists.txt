@@ -35,6 +35,7 @@ endif()
 
 if(CONFIG_SIRENA_LWM2M_TRANSPORT_COAP OR CONFIG_SIRENA_LWM2M_TRANSPORT_DTLS OR CONFIG_SIRENA_LWM2M_TRANSPORT_COAP_TCP)
     zephyr_library_sources(
+        src/lib/sirena_lwm2m_endpoint.c
         src/lib/sirena_lwm2m_exchange.c
     )
 endif()

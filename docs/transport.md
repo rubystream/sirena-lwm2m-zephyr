@@ -1,7 +1,7 @@
 # Transport Bindings
 
 The transport layer connects the LwM2M client core to a server. It is split in
-eleven parts:
+twelve parts:
 
 | Part | Header | Implementation |
 | --- | --- | --- |
@@ -14,6 +14,7 @@ eleven parts:
 | MQTT binding | `src/include/sirena/lwm2m/mqtt.h` | `src/lib/sirena_lwm2m_mqtt.c` |
 | Shared exchange | `src/lib/sirena_lwm2m_exchange.h` | `src/lib/sirena_lwm2m_exchange.c` |
 | CoAP endpoint | `src/lib/sirena_lwm2m_coap_endpoint.h` | `src/lib/sirena_lwm2m_coap_endpoint.c` |
+| Shared request path | `src/lib/sirena_lwm2m_endpoint.h` | `src/lib/sirena_lwm2m_endpoint.c` |
 | Shared link format | `src/lib/sirena_lwm2m_link_format.h` | `src/lib/sirena_lwm2m_link_format.c` |
 | MQTT payload | `src/lib/sirena_lwm2m_mqtt_payload.h` | `src/lib/sirena_lwm2m_mqtt_payload.c` |
 
@@ -32,8 +33,10 @@ the path handling is therefore made once.
 
 The two CoAP/UDP and CoAP/DTLS bindings share one CoAP endpoint, which owns the
 socket of the transport. The CoAP/TCP binding has its own framing and its own
-socket, because RFC 8323 frames a byte stream and not a datagram. Zephyr's CoAP
-client cannot be used for that: it is response only. It
+socket, because RFC 8323 frames a byte stream and not a datagram. All three
+framings feed one shared request path, which answers the requests of the server
+with the same status codes. Zephyr's CoAP client cannot be used for that: it is
+response only. It
 dispatches an incoming datagram by the token of a request the client itself
 sent and answers a request with no matching token with a reset, so a server
 initiated request never reaches the application. It also owns the thread that
@@ -986,6 +989,7 @@ are documented in [Protocol Core](protocol.md).
 npm run test:coap
 npm run test:coap-override
 npm run test:coap-tcp
+npm run test:coap-tcp-nosec
 npm run test:dtls
 npm run test:dtls-bootstrap
 npm run test:dtls-firmware

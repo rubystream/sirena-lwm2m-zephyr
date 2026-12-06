@@ -1,0 +1,405 @@
+#include "sirena_lwm2m_endpoint.h"
+#include <sirena/lwm2m/codec.h>
+#include <zephyr/net/coap.h>
+#include <zephyr/kernel.h>
+#include <zephyr/sys/util.h>
+#include <errno.h>
+#include <stdlib.h>
+#include <string.h>
+
+static uint8_t response_payload[CONFIG_SIRENA_LWM2M_PROTOCOL_PAYLOAD_MAX];
+static struct sirena_lwm2m_endpoint_observer observers[CONFIG_SIRENA_LWM2M_MAX_OBSERVATIONS];
+
+int sirena_lwm2m_endpoint_path_segment(const char *segment, size_t length, uint16_t *value)
+{
+    uint32_t parsed = 0U;
+    size_t i;
+
+    if (segment == NULL || value == NULL || length == 0U || length > 5U) {
+        return -EINVAL;
+    }
+
+    for (i = 0U; i < length; ++i) {
+        if (segment[i] < '0' || segment[i] > '9') {
+            return -EINVAL;
+        }
+
+        parsed = parsed * 10U + (uint32_t)(segment[i] - '0');
+    }
+
+    *value = (uint16_t)parsed;
+
+    return 0;
+}
+
+uint8_t sirena_lwm2m_endpoint_status_code(enum sirena_lwm2m_status status)
+{
+    switch (status) {
+    case SIRENA_LWM2M_STATUS_CHANGED:
+        return COAP_RESPONSE_CODE_CHANGED;
+    case SIRENA_LWM2M_STATUS_CONTENT:
+        return COAP_RESPONSE_CODE_CONTENT;
+    case SIRENA_LWM2M_STATUS_BAD_REQUEST:
+        return COAP_RESPONSE_CODE_BAD_REQUEST;
+    case SIRENA_LWM2M_STATUS_NOT_FOUND:
+        return COAP_RESPONSE_CODE_NOT_FOUND;
+    case SIRENA_LWM2M_STATUS_METHOD_NOT_ALLOWED:
+        return COAP_RESPONSE_CODE_NOT_ALLOWED;
+    case SIRENA_LWM2M_STATUS_NOT_ACCEPTABLE:
+        return COAP_RESPONSE_CODE_NOT_ACCEPTABLE;
+    case SIRENA_LWM2M_STATUS_UNSUPPORTED_CONTENT_FORMAT:
+        return COAP_RESPONSE_CODE_UNSUPPORTED_CONTENT_FORMAT;
+    default:
+        return COAP_RESPONSE_CODE_INTERNAL_ERROR;
+    }
+}
+
+static bool endpoint_peer_matches(const struct sirena_lwm2m_endpoint_observer *observer,
+                                  const struct sirena_lwm2m_endpoint_request *request)
+{
+    if (request->peer == NULL || observer->peer_length == 0U) {
+        return true;
+    }
+
+    return net_sockaddr_cmp(net_sad(&observer->peer), net_sad(request->peer));
+}
+
+static struct sirena_lwm2m_endpoint_observer *endpoint_observer_find(
+    const struct sirena_lwm2m_endpoint_request *request)
+{
+    size_t i;
+
+    for (i = 0U; i < ARRAY_SIZE(observers); ++i) {
+        struct sirena_lwm2m_endpoint_observer *observer = &observers[i];
+
+        if (!observer->used) {
+            continue;
+        }
+
+        if (observer->token_length != request->token_length) {
+            continue;
+        }
+
+        if (memcmp(observer->token, request->token, request->token_length) != 0) {
+            continue;
+        }
+
+        if (!endpoint_peer_matches(observer, request)) {
+            continue;
+        }
+
+        return observer;
+    }
+
+    return NULL;
+}
+
+static struct sirena_lwm2m_endpoint_observer *endpoint_observer_alloc(void)
+{
+    size_t i;
+
+    for (i = 0U; i < ARRAY_SIZE(observers); ++i) {
+        if (!observers[i].used) {
+            return &observers[i];
+        }
+    }
+
+    return NULL;
+}
+
+static int endpoint_parse_attributes(const struct sirena_lwm2m_endpoint_request *request,
+                                     struct sirena_lwm2m_resource_attributes *attributes,
+                                     bool *unknown_query)
+{
+    size_t i;
+
+    for (i = 0U; i < request->query_count; ++i) {
+        const struct sirena_lwm2m_endpoint_parameter *parameter = &request->query[i];
+        const char *raw = parameter->value;
+        size_t length = parameter->length;
+        char key[8];
+        char value[32];
+        size_t key_length = 0U;
+        size_t value_length = 0U;
+        size_t k;
+
+        if (raw == NULL) {
+            continue;
+        }
+
+        for (k = 0U; k < length && raw[k] != '='; ++k) {
+            if (k < sizeof(key) - 1U) {
+                key[key_length++] = raw[k];
+            }
+        }
+        key[key_length] = '\0';
+
+        if (k < length) {
+            size_t v;
+
+            for (v = k + 1U; v < length; ++v) {
+                if (value_length < sizeof(value) - 1U) {
+                    value[value_length++] = raw[v];
+                }
+            }
+        }
+        value[value_length] = '\0';
+
+        if (strcmp(key, "pmin") == 0 || strcmp(key, "pmax") == 0) {
+            char *endptr = NULL;
+            bool is_pmin = strcmp(key, "pmin") == 0;
+
+            if (value_length == 0U || value[0] == '-') {
+                return -EINVAL;
+            }
+
+            errno = 0;
+            unsigned long parsed = strtoul(value, &endptr, 10);
+
+            if (endptr == value || *endptr != '\0' || errno == ERANGE ||
+                parsed > UINT32_MAX) {
+                return -EINVAL;
+            }
+
+            if (is_pmin) {
+                attributes->has_pmin = true;
+                attributes->pmin = (uint32_t)parsed;
+            } else {
+                attributes->has_pmax = true;
+                attributes->pmax = (uint32_t)parsed;
+            }
+        } else if (strcmp(key, "gt") == 0 || strcmp(key, "lt") == 0 ||
+                   strcmp(key, "st") == 0) {
+            char *endptr = NULL;
+            double parsed;
+
+            if (value_length == 0U) {
+                return -EINVAL;
+            }
+
+            if (value_length >= 2U && value[0] == '0' && (value[1] == 'x' || value[1] == 'X')) {
+                return -EINVAL;
+            }
+
+            if (sirena_lwm2m_codec_parse_double(value, &endptr, &parsed) != 0 || endptr == value ||
+                *endptr != '\0') {
+                return -EINVAL;
+            }
+
+            if (strcmp(key, "gt") == 0) {
+                attributes->has_gt = true;
+                attributes->gt = parsed;
+            } else if (strcmp(key, "lt") == 0) {
+                attributes->has_lt = true;
+                attributes->lt = parsed;
+            } else {
+                attributes->has_st = true;
+                attributes->st = parsed;
+            }
+        } else {
+            *unknown_query = true;
+        }
+    }
+
+    return 0;
+}
+
+static bool endpoint_is_write_attributes(const struct sirena_lwm2m_endpoint_request *request)
+{
+    return request->code == COAP_METHOD_PUT && request->query_count > 0U;
+}
+
+static bool endpoint_is_allowed_scope(const struct sirena_lwm2m_endpoint_request *request)
+{
+    if (request->code == COAP_METHOD_GET) {
+        if (request->accepted_count > 0U &&
+            request->accepted[0] == COAP_CONTENT_FORMAT_APP_LINK_FORMAT) {
+            return true;
+        }
+    }
+
+    if (request->code == COAP_METHOD_FETCH || request->code == COAP_METHOD_IPATCH) {
+        return true;
+    }
+
+    return false;
+}
+
+int sirena_lwm2m_endpoint_execute(const struct sirena_lwm2m_endpoint_request *request,
+                                   struct sirena_lwm2m_endpoint_response *response)
+{
+    struct sirena_lwm2m_protocol_response protocol_response;
+    struct sirena_lwm2m_protocol_request protocol_request = {0};
+    struct sirena_lwm2m_endpoint_observer *observer = NULL;
+    struct sirena_lwm2m_resource_attributes request_attributes = {0};
+    bool write_attributes = false;
+    bool unknown_query = false;
+    int attr_rc = 0;
+    int observe;
+    uint8_t code;
+
+    if (request == NULL || response == NULL) {
+        return -EINVAL;
+    }
+
+    memset(response, 0, sizeof(*response));
+
+    if (request->path_count == 0U || request->path_count > SIRENA_LWM2M_ENDPOINT_PATH_SEGMENTS) {
+        response->code = COAP_RESPONSE_CODE_NOT_FOUND;
+        return 0;
+    }
+
+    if (request->path_count != SIRENA_LWM2M_ENDPOINT_PATH_SEGMENTS) {
+        bool allowed = endpoint_is_allowed_scope(request);
+
+        if (!allowed && !(endpoint_is_write_attributes(request) &&
+                          request->path_count >= 1U)) {
+            response->code = COAP_RESPONSE_CODE_NOT_FOUND;
+            return 0;
+        }
+    }
+
+    observe = request->observe_present ? (int)request->observe_value : -1;
+
+    if (request->accepted_error) {
+        response->code = COAP_RESPONSE_CODE_NOT_ACCEPTABLE;
+        return 0;
+    }
+
+    if (request->code == COAP_METHOD_GET &&
+        request->accepted_count > 0U &&
+        request->accepted[0] == COAP_CONTENT_FORMAT_APP_LINK_FORMAT) {
+        protocol_request.operation = SIRENA_LWM2M_OPERATION_DISCOVER;
+    }
+
+    switch (request->code) {
+    case COAP_METHOD_GET:
+        if (protocol_request.operation != SIRENA_LWM2M_OPERATION_DISCOVER) {
+            protocol_request.operation = SIRENA_LWM2M_OPERATION_READ;
+        }
+        break;
+    case COAP_METHOD_PUT:
+        write_attributes = endpoint_is_write_attributes(request);
+        protocol_request.operation =
+            write_attributes ? SIRENA_LWM2M_OPERATION_WRITE_ATTRIBUTES
+                              : SIRENA_LWM2M_OPERATION_WRITE;
+        break;
+    case COAP_METHOD_POST:
+        protocol_request.operation = SIRENA_LWM2M_OPERATION_EXECUTE;
+        break;
+    case COAP_METHOD_FETCH:
+        if (!request->composite_supported) {
+            response->code = COAP_RESPONSE_CODE_NOT_ALLOWED;
+            return 0;
+        }
+        protocol_request.operation = SIRENA_LWM2M_OPERATION_READ_COMPOSITE;
+        break;
+    case COAP_METHOD_IPATCH:
+        if (!request->composite_supported) {
+            response->code = COAP_RESPONSE_CODE_NOT_ALLOWED;
+            return 0;
+        }
+        protocol_request.operation = SIRENA_LWM2M_OPERATION_WRITE_COMPOSITE;
+        break;
+    default:
+        response->code = COAP_RESPONSE_CODE_NOT_ALLOWED;
+        return 0;
+    }
+
+    if (protocol_request.operation == SIRENA_LWM2M_OPERATION_WRITE_ATTRIBUTES) {
+        attr_rc = endpoint_parse_attributes(request, &request_attributes, &unknown_query);
+        if (attr_rc != 0 || unknown_query) {
+            response->code = COAP_RESPONSE_CODE_BAD_REQUEST;
+            return 0;
+        }
+    }
+
+    if (protocol_request.operation == SIRENA_LWM2M_OPERATION_READ && observe == 0 &&
+        request->observe_supported) {
+        observer = endpoint_observer_find(request);
+        if (observer == NULL) {
+            observer = endpoint_observer_alloc();
+        }
+
+        if (observer == NULL) {
+            response->code = COAP_RESPONSE_CODE_SERVICE_UNAVAILABLE;
+            return 0;
+        }
+    }
+
+    protocol_request.object_id = request->path[0];
+    protocol_request.instance_id = request->path[1];
+    protocol_request.resource_id = request->path[2];
+    protocol_request.path_count = request->path_count;
+    protocol_request.attributes = request_attributes;
+    protocol_request.payload = request->payload;
+    protocol_request.payload_length = request->payload_length;
+    protocol_request.content_format_present = request->content_format_present;
+    protocol_request.content_format = request->content_format_present ? request->content_format : 0U;
+    protocol_request.accepted_formats = request->accepted;
+    protocol_request.accepted_format_count = request->accepted_count;
+
+    protocol_response.payload = response_payload;
+    protocol_response.payload_capacity = sizeof(response_payload);
+    protocol_response.payload_length = 0U;
+    protocol_response.content_format = 0U;
+    protocol_response.status = SIRENA_LWM2M_STATUS_INTERNAL_ERROR;
+
+    (void)sirena_lwm2m_protocol_execute(&protocol_request, &protocol_response);
+
+    code = sirena_lwm2m_endpoint_status_code(protocol_response.status);
+
+    if (observer != NULL && code == COAP_RESPONSE_CODE_CONTENT) {
+        observer->used = true;
+        observer->token_length = request->token_length;
+        if (request->token_length > 0U && request->token != NULL) {
+            memcpy(observer->token, request->token, request->token_length);
+        }
+        observer->object_id = request->path[0];
+        observer->instance_id = request->path[1];
+        observer->resource_id = request->path[2];
+        observer->content_format = protocol_response.content_format;
+        observer->sequence = 0U;
+        memset(&observer->peer, 0, sizeof(observer->peer));
+        if (request->peer != NULL && request->peer_length > 0U) {
+            memcpy(&observer->peer, request->peer,
+                   MIN(request->peer_length, (net_socklen_t)sizeof(observer->peer)));
+            observer->peer_length = request->peer_length;
+        }
+        response->observe = true;
+        response->observe_sequence = observer->sequence;
+    }
+
+    if (protocol_request.operation == SIRENA_LWM2M_OPERATION_READ && observe == 1 &&
+        request->observe_supported) {
+        struct sirena_lwm2m_endpoint_observer *cancelled = endpoint_observer_find(request);
+
+        if (cancelled != NULL) {
+            cancelled->used = false;
+        }
+    }
+
+    response->code = code;
+    response->content_format = protocol_response.content_format;
+    response->content_format_present =
+        protocol_response.status == SIRENA_LWM2M_STATUS_CONTENT ||
+        protocol_response.payload_length > 0U;
+    response->payload = response_payload;
+    response->payload_length = protocol_response.payload_length;
+
+    return 0;
+}
+
+struct sirena_lwm2m_endpoint_observer *sirena_lwm2m_endpoint_observer_at(size_t index)
+{
+    if (index >= ARRAY_SIZE(observers)) {
+        return NULL;
+    }
+
+    return &observers[index];
+}
+
+void sirena_lwm2m_endpoint_observers_reset(void)
+{
+    memset(observers, 0, sizeof(observers));
+}

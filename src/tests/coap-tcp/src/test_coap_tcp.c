@@ -348,8 +348,11 @@ ZTEST_SUITE(coap_tcp_codec, NULL, NULL, NULL, NULL, NULL);
 #define PEER_STACK_SIZE 4096
 #define PEER_TIMEOUT_MS 5000
 #define PEER_CODE_GET 0x01
-#define PEER_CODE_NOT_IMPLEMENTED 0xA1
+#define PEER_CODE_CONTENT 0x45
+#define PEER_CODE_METHOD_NOT_ALLOWED 0x85
+#define PEER_CODE_REQUEST_TOO_LARGE 0x8D
 #define PEER_CODE_POST 0x02
+#define PEER_CODE_PUT 0x03
 #define PEER_CODE_DELETE 0x04
 #define PEER_CODE_CREATED 0x41
 #define PEER_CODE_CHANGED 0x44
@@ -365,16 +368,30 @@ enum peer_kind {
     PEER_KIND_DEREGISTRATION,
     PEER_KIND_PONG,
     PEER_KIND_REQUEST,
+    PEER_KIND_ANSWER,
+};
+
+#define PEER_ANSWER_MAX 8
+
+struct peer_answer {
+    bool seen;
+    uint8_t code;
+    uint8_t token[SIRENA_LWM2M_RFC8323_TOKEN_MAX];
+    uint8_t token_length;
+    uint16_t content_format;
+    uint8_t payload[64];
+    size_t payload_length;
 };
 
 struct peer_record {
     volatile bool capability_seen;
-    volatile bool not_implemented_seen;
     volatile bool capability_answered;
     volatile uint8_t capability_count;
     uint16_t capability_size;
-    uint8_t not_implemented_token[SIRENA_LWM2M_RFC8323_TOKEN_MAX];
-    uint8_t not_implemented_token_length;
+    volatile bool answered;
+    volatile bool all_answered;
+    struct peer_answer answers[PEER_ANSWER_MAX];
+    uint8_t answer_count;
     volatile bool registration_seen;
     volatile bool update_seen;
     volatile bool deregistration_seen;
@@ -397,6 +414,7 @@ struct peer_record {
 };
 
 static struct peer_record peer;
+static int peer_start_rc;
 static K_MUTEX_DEFINE(peer_lock);
 static K_SEM_DEFINE(peer_event, 0, 8);
 static K_THREAD_STACK_DEFINE(peer_stack, PEER_STACK_SIZE);
@@ -509,23 +527,47 @@ static int peer_send_bytes(int fd, const uint8_t *buffer, size_t length)
 }
 
 static int peer_send_frame(int fd, uint8_t code, const uint8_t *token, uint8_t token_length,
-                            const uint8_t *options, size_t options_length)
+                            const uint8_t *options, size_t options_length,
+                            const uint8_t *payload, size_t payload_length)
 {
     uint8_t buffer[PEER_MESSAGE_MAX];
+    size_t total = options_length + (payload_length > 0U ? 1U + payload_length : 0U);
     size_t cursor = 0U;
 
-    if (options_length > 12U || token_length > SIRENA_LWM2M_RFC8323_TOKEN_MAX) {
+    if (token_length > SIRENA_LWM2M_RFC8323_TOKEN_MAX || total > 65804U) {
         return -EINVAL;
     }
 
-    buffer[cursor] = (uint8_t)((options_length << 4) | token_length);
-    ++cursor;
+    if (total <= 12U) {
+        buffer[cursor] = (uint8_t)((total << 4) | token_length);
+        ++cursor;
+    } else if (total <= 268U) {
+        buffer[cursor] = (uint8_t)((13U << 4) | token_length);
+        ++cursor;
+        buffer[cursor] = (uint8_t)(total - 13U);
+        ++cursor;
+    } else {
+        buffer[cursor] = (uint8_t)((14U << 4) | token_length);
+        ++cursor;
+        buffer[cursor] = (uint8_t)((total - 269U) >> 8);
+        ++cursor;
+        buffer[cursor] = (uint8_t)(total - 269U);
+        ++cursor;
+    }
+
     buffer[cursor] = code;
     ++cursor;
     memcpy(&buffer[cursor], token, token_length);
     cursor += token_length;
     memcpy(&buffer[cursor], options, options_length);
     cursor += options_length;
+
+    if (payload_length > 0U) {
+        buffer[cursor] = 0xFFU;
+        ++cursor;
+        memcpy(&buffer[cursor], payload, payload_length);
+        cursor += payload_length;
+    }
 
     return peer_send_bytes(fd, buffer, cursor);
 }
@@ -534,39 +576,91 @@ static int peer_send_capability(int fd)
 {
     static const uint8_t options[3] = { 0x22, 0x02, 0x00 };
 
-    return peer_send_frame(fd, SIRENA_LWM2M_RFC8323_CODE_CSM, NULL, 0U, options, sizeof(options));
+    return peer_send_frame(fd, SIRENA_LWM2M_RFC8323_CODE_CSM, NULL, 0U, options, sizeof(options),
+                           NULL, 0U);
 }
 
 static int peer_send_created(int fd, const uint8_t *token, uint8_t token_length)
 {
     static const uint8_t options[5] = { 0x82, 'r', 'd', 0x01, '1' };
 
-    return peer_send_frame(fd, PEER_CODE_CREATED, token, token_length, options, sizeof(options));
+    return peer_send_frame(fd, PEER_CODE_CREATED, token, token_length, options, sizeof(options),
+                           NULL, 0U);
 }
 
 static int peer_send_changed(int fd, const uint8_t *token, uint8_t token_length)
 {
-    return peer_send_frame(fd, PEER_CODE_CHANGED, token, token_length, NULL, 0U);
+    return peer_send_frame(fd, PEER_CODE_CHANGED, token, token_length, NULL, 0U, NULL, 0U);
 }
 
 static int peer_send_deleted(int fd, const uint8_t *token, uint8_t token_length)
 {
-    return peer_send_frame(fd, PEER_CODE_DELETED, token, token_length, NULL, 0U);
+    return peer_send_frame(fd, PEER_CODE_DELETED, token, token_length, NULL, 0U, NULL, 0U);
 }
 
-static int peer_send_request(int fd)
+static int peer_send_read(int fd)
 {
-    static const uint8_t token[2] = { 0xC3, 0xD4 };
-    static const uint8_t options[2] = { 0xB1, '3' };
+    static const uint8_t token[2] = { 0x10, 0x11 };
+    static const uint8_t options[6] = { 0xB1, '3', 0x01, '0', 0x01, '0' };
 
-    return peer_send_frame(fd, PEER_CODE_GET, token, sizeof(token), options, sizeof(options));
+    return peer_send_frame(fd, PEER_CODE_GET, token, sizeof(token), options, sizeof(options), NULL,
+                           0U);
+}
+
+static int peer_send_discover(int fd)
+{
+    static const uint8_t token[2] = { 0x20, 0x21 };
+    static const uint8_t options[6] = { 0xB1, '3', 0x01, '0', 0x61, 40 };
+
+    return peer_send_frame(fd, PEER_CODE_GET, token, sizeof(token), options, sizeof(options), NULL,
+                           0U);
+}
+
+static int peer_send_write(int fd)
+{
+    static const uint8_t token[2] = { 0x30, 0x31 };
+    static const uint8_t options[6] = { 0xB1, '3', 0x01, '0', 0x01, '0' };
+    static const uint8_t payload[2] = { 'x', 'y' };
+
+    return peer_send_frame(fd, PEER_CODE_PUT, token, sizeof(token), options, sizeof(options),
+                           payload, sizeof(payload));
+}
+
+static int peer_send_execute(int fd)
+{
+    static const uint8_t token[2] = { 0x40, 0x41 };
+    static const uint8_t options[6] = { 0xB1, '3', 0x01, '0', 0x01, '0' };
+
+    return peer_send_frame(fd, PEER_CODE_POST, token, sizeof(token), options, sizeof(options), NULL,
+                           0U);
+}
+
+static int peer_send_write_attributes(int fd)
+{
+    static const uint8_t token[2] = { 0x50, 0x51 };
+    static const uint8_t options[13] = { 0xB1, '3', 0x01, '0', 0x01, '0', 0x46, 'p', 'm', 'i',
+                                        'n', '=', '1' };
+
+    return peer_send_frame(fd, PEER_CODE_PUT, token, sizeof(token), options, sizeof(options), NULL,
+                           0U);
+}
+
+static int peer_send_oversized(int fd)
+{
+    static const uint8_t token[2] = { 0x60, 0x61 };
+    static const uint8_t options[6] = { 0xB1, '3', 0x01, '0', 0x01, '0' };
+    static uint8_t payload[600];
+
+    return peer_send_frame(fd, PEER_CODE_GET, token, sizeof(token), options, sizeof(options),
+                           payload, sizeof(payload));
 }
 
 static int peer_send_ping(int fd)
 {
     static const uint8_t token[2] = { 0xA1, 0xB2 };
 
-    return peer_send_frame(fd, SIRENA_LWM2M_RFC8323_CODE_PING, token, sizeof(token), NULL, 0U);
+    return peer_send_frame(fd, SIRENA_LWM2M_RFC8323_CODE_PING, token, sizeof(token), NULL, 0U, NULL,
+                           0U);
 }
 
 static void peer_fail(void)
@@ -637,11 +731,34 @@ static void peer_handle(const struct sirena_lwm2m_rfc8323_message *message, int 
         }
         break;
     }
-    case PEER_CODE_NOT_IMPLEMENTED: {
-        kind = PEER_KIND_REQUEST;
-        peer.not_implemented_seen = true;
-        peer.not_implemented_token_length = token_length;
-        memcpy(peer.not_implemented_token, token, token_length);
+    case PEER_CODE_CONTENT:
+    case PEER_CODE_CHANGED:
+    case PEER_CODE_METHOD_NOT_ALLOWED:
+    case PEER_CODE_REQUEST_TOO_LARGE: {
+        struct peer_answer *answer;
+
+        kind = PEER_KIND_ANSWER;
+        if (peer.answer_count < PEER_ANSWER_MAX) {
+            answer = &peer.answers[peer.answer_count];
+            peer.answer_count++;
+        } else {
+            answer = &peer.answers[0];
+        }
+
+            answer->seen = true;
+        answer->code = message->code;
+        answer->token_length = token_length;
+        memcpy(answer->token, token, token_length);
+        answer->content_format = peer_uint_option(message,
+                                                   SIRENA_LWM2M_COAP_OPTION_CONTENT_FORMAT);
+        answer->payload_length = message->payload_length;
+        if (answer->payload_length < sizeof(answer->payload)) {
+            memcpy(answer->payload, message->payload, answer->payload_length);
+        }
+        peer.answered = true;
+        if (peer.answer_count >= 6U) {
+            peer.all_answered = true;
+        }
         break;
     }
     case PEER_CODE_DELETE: {
@@ -668,7 +785,12 @@ static void peer_handle(const struct sirena_lwm2m_rfc8323_message *message, int 
     case PEER_KIND_REGISTRATION:
         (void)peer_send_created(fd, token, token_length);
         (void)peer_send_capability(fd);
-        (void)peer_send_request(fd);
+        (void)peer_send_read(fd);
+        (void)peer_send_discover(fd);
+        (void)peer_send_write(fd);
+        (void)peer_send_execute(fd);
+        (void)peer_send_write_attributes(fd);
+        (void)peer_send_oversized(fd);
         break;
     case PEER_KIND_UPDATE:
         (void)peer_send_changed(fd, token, token_length);
@@ -833,8 +955,7 @@ static void peer_before(void *fixture)
                           NULL, 5, 0, K_NO_WAIT);
     zassert_true(tid != NULL, "peer thread failed");
 
-    rc = sirena_lwm2m_coap_tcp_start();
-    zassert_equal(rc, 0, "transport start failed: %d", rc);
+    peer_start_rc = sirena_lwm2m_coap_tcp_start();
 }
 
 static void peer_after(void *fixture)
@@ -842,12 +963,13 @@ static void peer_after(void *fixture)
     (void)fixture;
 
     (void)sirena_lwm2m_coap_tcp_stop();
-    (void)k_thread_join(&peer_thread, K_SECONDS(2));
 
     if (peer_listen_socket >= 0) {
         (void)zsock_close(peer_listen_socket);
         peer_listen_socket = -1;
     }
+
+    (void)k_thread_join(&peer_thread, K_SECONDS(2));
 }
 
 ZTEST_SUITE(sirena_lwm2m_coap_tcp_peer, NULL, peer_setup, peer_before, peer_after, NULL);
@@ -855,6 +977,10 @@ ZTEST_SUITE(sirena_lwm2m_coap_tcp_peer, NULL, peer_setup, peer_before, peer_afte
 ZTEST(sirena_lwm2m_coap_tcp_peer, test_registers_over_the_connection)
 {
     int rc;
+
+    if (peer_start_rc != 0) {
+        ztest_test_skip();
+    }
 
     rc = sirena_lwm2m_transport_register();
     zassert_equal(rc, 0, "register failed: %d", rc);
@@ -886,6 +1012,10 @@ ZTEST(sirena_lwm2m_coap_tcp_peer, test_answers_the_capability_message_of_the_ser
 {
     int rc;
 
+    if (peer_start_rc != 0) {
+        ztest_test_skip();
+    }
+
     rc = sirena_lwm2m_transport_register();
     zassert_equal(rc, 0, "register failed: %d", rc);
 
@@ -893,24 +1023,58 @@ ZTEST(sirena_lwm2m_coap_tcp_peer, test_answers_the_capability_message_of_the_ser
     zassert_true(peer.capability_count >= 2U, "the client did not answer the capability message");
 }
 
-ZTEST(sirena_lwm2m_coap_tcp_peer, test_answers_an_inbound_request)
+ZTEST(sirena_lwm2m_coap_tcp_peer, test_answers_the_management_requests_of_the_server)
 {
     int rc;
+
+    if (peer_start_rc != 0) {
+        ztest_test_skip();
+    }
 
     rc = sirena_lwm2m_transport_register();
     zassert_equal(rc, 0, "register failed: %d", rc);
 
-    zassert_true(peer_wait_for(&peer.not_implemented_seen, PEER_TIMEOUT_MS), "no answer");
-    zassert_equal(peer.not_implemented_token_length, 2U, "unexpected answer token length");
-    zassert_equal(peer.not_implemented_token[0], 0xC3, "unexpected answer token");
-    zassert_equal(peer.not_implemented_token[1], 0xD4, "unexpected answer token");
+    zassert_true(peer_wait_for(&peer.all_answered, PEER_TIMEOUT_MS),
+                 "the client did not answer every request");
+    zassert_true(peer.answer_count >= 6U, "the client did not answer every request");
+
+    zassert_equal(peer.answers[0].code, PEER_CODE_CONTENT, "the read was not answered");
+    zassert_equal(peer.answers[0].token[0], 0x10, "the read has the wrong token");
+    zassert_equal(peer.answers[0].content_format, CONFIG_SIRENA_LWM2M_PREFERRED_CONTENT_FORMAT,
+                  "the read has no negotiated content format");
+
+    zassert_equal(peer.answers[1].code, PEER_CODE_CONTENT, "the discover was not answered");
+    zassert_equal(peer.answers[1].token[0], 0x20, "the discover has the wrong token");
+    zassert_equal(peer.answers[1].content_format, PEER_CONTENT_FORMAT_LINK,
+                  "the discover has no link format");
+
+    zassert_equal(peer.answers[2].code, PEER_CODE_METHOD_NOT_ALLOWED,
+                  "the write of a read-only resource was not refused");
+    zassert_equal(peer.answers[2].token[0], 0x30, "the write has the wrong token");
+
+    zassert_equal(peer.answers[3].code, PEER_CODE_METHOD_NOT_ALLOWED,
+                  "the execute of a resource without a handler was not refused");
+    zassert_equal(peer.answers[3].token[0], 0x40, "the execute has the wrong token");
+
+    zassert_equal(peer.answers[4].code, PEER_CODE_CHANGED,
+                  "the write of the attributes was not answered");
+    zassert_equal(peer.answers[4].token[0], 0x50, "the attributes have the wrong token");
+
+    zassert_equal(peer.answers[5].code, PEER_CODE_REQUEST_TOO_LARGE,
+                  "the oversized frame was not refused");
+    zassert_equal(peer.answers[5].token[0], 0x60, "the refusal has the wrong token");
 }
+
 
 ZTEST(sirena_lwm2m_coap_tcp_peer, test_keeps_the_registration_location_path)
 {
     char location[64];
     size_t length = sizeof(location);
     int rc;
+
+    if (peer_start_rc != 0) {
+        ztest_test_skip();
+    }
 
     rc = sirena_lwm2m_transport_register();
     zassert_equal(rc, 0, "register failed: %d", rc);
@@ -923,6 +1087,10 @@ ZTEST(sirena_lwm2m_coap_tcp_peer, test_keeps_the_registration_location_path)
 ZTEST(sirena_lwm2m_coap_tcp_peer, test_updates_and_deregisters_over_the_connection)
 {
     int rc;
+
+    if (peer_start_rc != 0) {
+        ztest_test_skip();
+    }
 
     rc = sirena_lwm2m_transport_register();
     zassert_equal(rc, 0, "register failed: %d", rc);
@@ -947,9 +1115,66 @@ ZTEST(sirena_lwm2m_coap_tcp_peer, test_updates_and_deregisters_over_the_connecti
     zassert_str_equal(peer.deregistration_path, "/rd/1", "unexpected deregistration path");
 }
 
+ZTEST(sirena_lwm2m_coap_tcp_peer, test_refuses_the_no_security_mode_without_the_development_gate)
+{
+#if IS_ENABLED(CONFIG_SIRENA_LWM2M_TRANSPORT_NOSEC)
+    zassert_equal(peer_start_rc, 0, "the development gate is open");
+#else
+    zassert_equal(peer_start_rc, -EPERM, "the no-security mode must be refused without the gate");
+#endif
+}
+
+ZTEST(sirena_lwm2m_coap_tcp_peer, test_refuses_the_pre_shared_key_mode)
+{
+    struct sirena_lwm2m_provisioning provisioning = {
+        .server_uri = peer_server_uri,
+        .security_mode = SIRENA_LWM2M_SECURITY_MODE_PSK,
+        .identity = "sirena-test-identity",
+        .identity_length = sizeof("sirena-test-identity") - 1U,
+        .secret_key = "0123456789abcdef",
+        .secret_key_length = sizeof("0123456789abcdef") - 1U,
+        .short_server_id = 1U,
+        .lifetime = PEER_LIFETIME,
+    };
+    int rc;
+
+    rc = sirena_lwm2m_coap_tcp_stop();
+    zassert_equal(rc, 0, "stop failed: %d", rc);
+
+    rc = sirena_lwm2m_provision(&provisioning);
+    zassert_equal(rc, 0, "provisioning failed: %d", rc);
+
+    rc = sirena_lwm2m_coap_tcp_start();
+    zassert_equal(rc, -ENOTSUP, "the pre-shared-key mode must be refused");
+}
+
+ZTEST(sirena_lwm2m_coap_tcp_peer, test_refuses_the_certificate_mode)
+{
+    struct sirena_lwm2m_provisioning provisioning = {
+        .server_uri = peer_server_uri,
+        .security_mode = SIRENA_LWM2M_SECURITY_MODE_CERTIFICATE,
+        .short_server_id = 1U,
+        .lifetime = PEER_LIFETIME,
+    };
+    int rc;
+
+    rc = sirena_lwm2m_coap_tcp_stop();
+    zassert_equal(rc, 0, "stop failed: %d", rc);
+
+    rc = sirena_lwm2m_provision(&provisioning);
+    zassert_equal(rc, 0, "provisioning failed: %d", rc);
+
+    rc = sirena_lwm2m_coap_tcp_start();
+    zassert_equal(rc, -ENOTSUP, "the certificate mode must be refused");
+}
+
 ZTEST(sirena_lwm2m_coap_tcp_peer, test_answers_the_ping_of_the_server)
 {
     int rc;
+
+    if (peer_start_rc != 0) {
+        ztest_test_skip();
+    }
 
     rc = sirena_lwm2m_transport_register();
     zassert_equal(rc, 0, "register failed: %d", rc);
