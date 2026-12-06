@@ -394,6 +394,8 @@ struct peer_record {
     volatile bool observation_cancelled;
     volatile bool notification_seen;
     volatile uint8_t notification_count;
+    volatile bool send_seen;
+    volatile uint8_t send_code;
     volatile bool auto_cancel;
     struct peer_answer answers[PEER_ANSWER_MAX];
     uint8_t answer_count;
@@ -673,6 +675,22 @@ static int peer_send_oversized(int fd)
                            payload, sizeof(payload));
 }
 
+static int peer_send_fetch(int fd)
+{
+    static const uint8_t token[2] = { 0x90, 0x91 };
+    static const uint8_t options[6] = { 0xB1, '3', 0x01, '0', 0x01, '0' };
+
+    return peer_send_frame(fd, 0x05, token, sizeof(token), options, sizeof(options), NULL, 0U);
+}
+
+static int peer_send_write_composite(int fd)
+{
+    static const uint8_t token[2] = { 0xA0, 0xA1 };
+    static const uint8_t options[6] = { 0xB1, '3', 0x01, '0', 0x01, '0' };
+
+    return peer_send_frame(fd, 0x07, token, sizeof(token), options, sizeof(options), NULL, 0U);
+}
+
 static int peer_send_observe(int fd)
 {
     static const uint8_t token[2] = { 0x70, 0x71 };
@@ -757,6 +775,10 @@ static void peer_handle(const struct sirena_lwm2m_rfc8323_message *message, int 
                 memcpy(peer.registration_payload, message->payload, message->payload_length);
                 peer.registration_payload[message->payload_length] = '\0';
             }
+        } else if (strncmp(path, "/dp", 3) == 0) {
+            kind = PEER_KIND_REQUEST;
+            peer.send_seen = true;
+            peer.send_code = message->code;
         } else {
             kind = PEER_KIND_UPDATE;
             peer.update_seen = true;
@@ -770,7 +792,8 @@ static void peer_handle(const struct sirena_lwm2m_rfc8323_message *message, int 
     case PEER_CODE_CONTENT:
     case PEER_CODE_CHANGED:
     case PEER_CODE_METHOD_NOT_ALLOWED:
-    case PEER_CODE_REQUEST_TOO_LARGE: {
+    case PEER_CODE_REQUEST_TOO_LARGE:
+    case 0x80: {
         struct peer_answer *answer;
 
         kind = PEER_KIND_ANSWER;
@@ -792,7 +815,7 @@ static void peer_handle(const struct sirena_lwm2m_rfc8323_message *message, int 
             memcpy(answer->payload, message->payload, answer->payload_length);
         }
         peer.answered = true;
-        if (peer.answer_count >= 6U) {
+        if (peer.answer_count >= 8U) {
             peer.all_answered = true;
         }
 
@@ -841,12 +864,17 @@ static void peer_handle(const struct sirena_lwm2m_rfc8323_message *message, int 
         (void)peer_send_execute(fd);
         (void)peer_send_write_attributes(fd);
         (void)peer_send_oversized(fd);
+        (void)peer_send_fetch(fd);
+        (void)peer_send_write_composite(fd);
         (void)peer_send_observe(fd);
         if (peer.auto_cancel) {
             (void)peer_send_cancel_observe(fd);
         }
         break;
     case PEER_KIND_UPDATE:
+        (void)peer_send_changed(fd, token, token_length);
+        break;
+    case PEER_KIND_REQUEST:
         (void)peer_send_changed(fd, token, token_length);
         break;
     case PEER_KIND_DEREGISTRATION:
@@ -1026,6 +1054,30 @@ static void peer_after(void *fixture)
     (void)k_thread_join(&peer_thread, K_SECONDS(2));
 }
 
+
+ZTEST(sirena_lwm2m_coap_tcp_peer, test_send_over_the_connection)
+{
+    struct sirena_lwm2m_send_record record = {
+        .object_id = 1U,
+        .instance_id = 0U,
+        .resource_id = 1U,
+    };
+    int rc;
+
+    if (peer_start_rc != 0) {
+        ztest_test_skip();
+    }
+
+    rc = sirena_lwm2m_transport_register();
+    zassert_equal(rc, 0, "register failed: %d", rc);
+
+    rc = sirena_lwm2m_send(&record, 1U);
+    zassert_equal(rc, 0, "send failed: %d", rc);
+
+    zassert_true(peer_wait_for(&peer.send_seen, PEER_TIMEOUT_MS), "the peer saw no send");
+    zassert_equal(peer.send_code, PEER_CODE_POST, "the send is not a POST");
+}
+
 ZTEST_SUITE(sirena_lwm2m_coap_tcp_peer, NULL, peer_setup, peer_before, peer_after, NULL);
 
 ZTEST(sirena_lwm2m_coap_tcp_peer, test_registers_over_the_connection)
@@ -1090,7 +1142,7 @@ ZTEST(sirena_lwm2m_coap_tcp_peer, test_answers_the_management_requests_of_the_se
 
     zassert_true(peer_wait_for(&peer.all_answered, PEER_TIMEOUT_MS),
                  "the client did not answer every request");
-    zassert_true(peer.answer_count >= 6U, "the client did not answer every request");
+    zassert_true(peer.answer_count >= 8U, "the client did not answer every request");
 
     zassert_equal(peer.answers[0].code, PEER_CODE_CONTENT, "the read was not answered");
     zassert_equal(peer.answers[0].token[0], 0x10, "the read has the wrong token");
@@ -1117,6 +1169,14 @@ ZTEST(sirena_lwm2m_coap_tcp_peer, test_answers_the_management_requests_of_the_se
     zassert_equal(peer.answers[5].code, PEER_CODE_REQUEST_TOO_LARGE,
                   "the oversized frame was not refused");
     zassert_equal(peer.answers[5].token[0], 0x60, "the refusal has the wrong token");
+
+    zassert_equal(peer.answers[6].code, 0x80,
+                  "the composite read was refused");
+    zassert_equal(peer.answers[6].token[0], 0x90, "the composite read has the wrong token");
+
+    zassert_equal(peer.answers[7].code, 0x80,
+                  "the composite write was refused");
+    zassert_equal(peer.answers[7].token[0], 0xA0, "the composite write has the wrong token");
 }
 
 
