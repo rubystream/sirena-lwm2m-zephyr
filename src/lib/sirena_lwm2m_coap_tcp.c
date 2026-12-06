@@ -103,9 +103,26 @@ static int recv_frame(int fd, uint8_t *out, size_t capacity, int timeout_ms)
             rc = sirena_lwm2m_rfc8323_frame_size(recv_buffer, recv_used, &frame_length);
             if (rc == 0) {
                 if (frame_length > capacity) {
-                    recv_used = 0U;
-                    return -EMSGSIZE;
+                if (frame_length > recv_used) {
+                    size_t remaining = frame_length - recv_used;
+                    uint8_t drain[64];
+                    int64_t drain_deadline = k_uptime_get() + timeout_ms;
+
+                    while (remaining > 0U && k_uptime_get() < drain_deadline) {
+                        size_t chunk = MIN(remaining, sizeof(drain));
+                        ssize_t got = zsock_recv(fd, drain, chunk, 0);
+
+                        if (got <= 0) {
+                            break;
+                        }
+
+                        remaining -= (size_t)got;
+                    }
                 }
+                recv_oversized = recv_used;
+                recv_used = 0U;
+                return -EMSGSIZE;
+            }
                 memcpy(out, recv_buffer, frame_length);
                 memmove(recv_buffer, recv_buffer + frame_length, recv_used - frame_length);
                 recv_used -= frame_length;
@@ -719,7 +736,7 @@ static void coap_tcp_handle_request(const struct sirena_lwm2m_rfc8323_message *m
     struct sirena_lwm2m_endpoint_response response = {0};
     static uint8_t response_buffer[CONFIG_SIRENA_LWM2M_COAP_TCP_MAX_MESSAGE_SIZE];
     static struct sirena_lwm2m_rfc8323_message reply;
-    uint16_t path[SIRENA_LWM2M_ENDPOINT_PATH_SEGMENTS];
+    uint16_t path[SIRENA_LWM2M_ENDPOINT_PATH_SEGMENTS] = { 0 };
     uint16_t accepted[CONFIG_SIRENA_LWM2M_ACCEPTED_FORMATS_MAX];
     size_t accepted_count = 0U;
     size_t path_count = 0U;

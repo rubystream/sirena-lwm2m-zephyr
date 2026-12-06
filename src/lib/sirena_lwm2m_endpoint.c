@@ -325,11 +325,12 @@ int sirena_lwm2m_endpoint_execute(const struct sirena_lwm2m_endpoint_request *re
             response->code = COAP_RESPONSE_CODE_SERVICE_UNAVAILABLE;
             return 0;
         }
+        observer->sequence = 0U;
     }
 
     protocol_request.object_id = request->path[0];
-    protocol_request.instance_id = request->path[1];
-    protocol_request.resource_id = request->path[2];
+    protocol_request.instance_id = request->path_count > 1U ? request->path[1] : 0U;
+    protocol_request.resource_id = request->path_count > 2U ? request->path[2] : 0U;
     protocol_request.path_count = request->path_count;
     protocol_request.attributes = request_attributes;
     protocol_request.payload = request->payload;
@@ -356,8 +357,8 @@ int sirena_lwm2m_endpoint_execute(const struct sirena_lwm2m_endpoint_request *re
             memcpy(observer->token, request->token, request->token_length);
         }
         observer->object_id = request->path[0];
-        observer->instance_id = request->path[1];
-        observer->resource_id = request->path[2];
+        observer->instance_id = request->path_count > 1U ? request->path[1] : 0U;
+        observer->resource_id = request->path_count > 2U ? request->path[2] : 0U;
         observer->content_format = protocol_response.content_format;
         observer->sequence = 0U;
         memset(&observer->peer, 0, sizeof(observer->peer));
@@ -366,6 +367,11 @@ int sirena_lwm2m_endpoint_execute(const struct sirena_lwm2m_endpoint_request *re
                    MIN(request->peer_length, (net_socklen_t)sizeof(observer->peer)));
             observer->peer_length = request->peer_length;
         }
+        response->observe = true;
+        response->observe_sequence = observer->sequence;
+    }
+
+    if (observer != NULL) {
         response->observe = true;
         response->observe_sequence = observer->sequence;
     }
