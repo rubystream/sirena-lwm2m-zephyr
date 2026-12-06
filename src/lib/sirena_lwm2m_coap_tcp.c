@@ -793,7 +793,7 @@ static void coap_tcp_handle_request(const struct sirena_lwm2m_rfc8323_message *m
                                : 0U;
     request.token = message->token;
     request.token_length = message->token_length;
-    request.composite_supported = false;
+    request.composite_supported = true;
     request.observe_supported = true;
 
     for (i = 0U; i < message->option_count; ++i) {
@@ -1059,9 +1059,33 @@ static void coap_tcp_enforce_pmax(void)
 
 static int coap_tcp_send(const struct sirena_lwm2m_send_record *records, size_t count)
 {
-    (void)records;
-    (void)count;
-    return -ENOTSUP;
+    static uint8_t send_payload[CONFIG_SIRENA_LWM2M_PROTOCOL_PAYLOAD_MAX];
+    char path[CONFIG_SIRENA_LWM2M_COAP_TCP_PATH_MAX + 1U];
+    const char *endpoint_name = sirena_lwm2m_transport_endpoint_name();
+    size_t length = sizeof(send_payload);
+    int written;
+    int rc;
+
+    if (records == NULL || count == 0U) {
+        return -EINVAL;
+    }
+
+    rc = sirena_lwm2m_protocol_send_encode(records, count, send_payload, &length);
+    if (rc != 0) {
+        return rc;
+    }
+
+    if (endpoint_name[0] == '\0') {
+        return -EINVAL;
+    }
+
+    written = snprintf(path, sizeof(path), "dp?ep=%s", endpoint_name);
+    if (written < 0 || (size_t)written >= sizeof(path)) {
+        return -ENOMEM;
+    }
+
+    return coap_tcp_request(path, COAP_METHOD_POST, true, SIRENA_LWM2M_CF_SENML_JSON,
+                            send_payload, length, NULL, 0U);
 }
 
 const struct sirena_lwm2m_transport_ops sirena_lwm2m_coap_tcp_transport_ops = {
