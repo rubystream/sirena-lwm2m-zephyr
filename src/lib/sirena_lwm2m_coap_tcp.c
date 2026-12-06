@@ -91,8 +91,39 @@ static uint8_t recv_buffer[CONFIG_SIRENA_LWM2M_COAP_TCP_MAX_MESSAGE_SIZE];
 static size_t recv_used = 0U;
 static size_t recv_oversized = 0U;
 
-static int recv_frame(int fd, uint8_t *out, size_t capacity, int timeout_ms)
+static void coap_tcp_drain(int fd, size_t remaining, int64_t deadline)
 {
+    uint8_t drain[64];
+
+    while (remaining > 0U && k_uptime_get() < deadline) {
+        size_t chunk = MIN(remaining, sizeof(drain));
+        struct zsock_pollfd fds;
+        int64_t left = deadline - k_uptime_get();
+        int wait;
+        ssize_t got;
+
+        if (left <= 0) {
+            break;
+        }
+
+        wait = (int)MIN(left, (int64_t)1000);
+        fds.fd = fd;
+        fds.events = ZSOCK_POLLIN;
+        fds.revents = 0;
+        if (zsock_poll(&fds, 1, wait) <= 0 || (fds.revents & ZSOCK_POLLIN) == 0) {
+            break;
+        }
+
+        got = zsock_recv(fd, drain, chunk, 0);
+        if (got <= 0) {
+            break;
+        }
+
+        remaining -= (size_t)got;
+    }
+}
+
+
     int64_t deadline = k_uptime_get() + timeout_ms;
 
     while (true) {
@@ -103,26 +134,15 @@ static int recv_frame(int fd, uint8_t *out, size_t capacity, int timeout_ms)
             rc = sirena_lwm2m_rfc8323_frame_size(recv_buffer, recv_used, &frame_length);
             if (rc == 0) {
                 if (frame_length > capacity) {
-                if (frame_length > recv_used) {
-                    size_t remaining = frame_length - recv_used;
-                    uint8_t drain[64];
-                    int64_t drain_deadline = k_uptime_get() + timeout_ms;
-
-                    while (remaining > 0U && k_uptime_get() < drain_deadline) {
-                        size_t chunk = MIN(remaining, sizeof(drain));
-                        ssize_t got = zsock_recv(fd, drain, chunk, 0);
-
-                        if (got <= 0) {
-                            break;
-                        }
-
-                        remaining -= (size_t)got;
+                    if (frame_length > recv_used) {
+                        coap_tcp_drain(fd, frame_length - recv_used,
+                                       k_uptime_get() + timeout_ms);
                     }
+                    recv_oversized = recv_used;
+                    recv_used = 0U;
+                    return -EMSGSIZE;
                 }
-                recv_oversized = recv_used;
-                recv_used = 0U;
-                return -EMSGSIZE;
-            }
+
                 memcpy(out, recv_buffer, frame_length);
                 memmove(recv_buffer, recv_buffer + frame_length, recv_used - frame_length);
                 recv_used -= frame_length;
@@ -133,20 +153,8 @@ static int recv_frame(int fd, uint8_t *out, size_t capacity, int timeout_ms)
             }
             if (recv_used >= sizeof(recv_buffer)) {
                 if (frame_length > recv_used) {
-                    size_t remaining = frame_length - recv_used;
-                    uint8_t drain[64];
-                    int64_t deadline = k_uptime_get() + timeout_ms;
-
-                    while (remaining > 0U && k_uptime_get() < deadline) {
-                        size_t chunk = MIN(remaining, sizeof(drain));
-                        ssize_t got = zsock_recv(fd, drain, chunk, 0);
-
-                        if (got <= 0) {
-                            break;
-                        }
-
-                        remaining -= (size_t)got;
-                    }
+                    coap_tcp_drain(fd, frame_length - recv_used,
+                                   k_uptime_get() + timeout_ms);
                 }
                 recv_oversized = recv_used;
                 recv_used = 0U;
