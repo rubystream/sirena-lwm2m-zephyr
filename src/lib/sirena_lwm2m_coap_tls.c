@@ -1224,6 +1224,7 @@ int sirena_lwm2m_coap_tls_start_engine(void)
     server = (struct net_sockaddr *)&storage;
     rc = zsock_connect(client_socket, server, sizeof(struct net_sockaddr_in));
     if (rc != 0) {
+        sirena_lwm2m_credentials_release((sec_tag_t)CONFIG_SIRENA_LWM2M_COAP_TLS_SEC_TAG);
         (void)zsock_close(client_socket);
         client_socket = -1;
         return -errno;
@@ -1231,6 +1232,7 @@ int sirena_lwm2m_coap_tls_start_engine(void)
 
     rc = csm_exchange();
     if (rc != 0) {
+        sirena_lwm2m_credentials_release((sec_tag_t)CONFIG_SIRENA_LWM2M_COAP_TLS_SEC_TAG);
         (void)zsock_close(client_socket);
         client_socket = -1;
         return rc;
