@@ -124,6 +124,8 @@ static void coap_tcp_drain(int fd, size_t remaining, int64_t deadline)
 }
 
 
+static int recv_frame(int fd, uint8_t *out, size_t capacity, int timeout_ms)
+{
     int64_t deadline = k_uptime_get() + timeout_ms;
 
     while (true) {
