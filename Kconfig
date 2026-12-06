@@ -403,6 +403,57 @@ config SIRENA_LWM2M_COAP_TCP_OPTION_VALUE_MAX
 	  the TCP binding. The endpoint name is carried in a query
 	  parameter, so the value has to hold the name and the "ep=" prefix.
 
+
+config SIRENA_LWM2M_TRANSPORT_COAP_TLS
+	bool "Enable the CoAP/TLS transport binding"
+	default n
+	depends on NET_SOCKETS && NET_TCP && MBEDTLS && NET_SOCKETS_SOCKOPT_TLS
+	help
+	  Enables the CoAP over TLS transport binding, mirroring the
+	  plain TCP binding but using a TLS socket and the X.509
+	  material of the Security object.
+
+config SIRENA_LWM2M_COAP_TLS_MAX_MESSAGE_SIZE
+	int "Maximum message size announced over CoAP/TLS"
+	default 512
+	range 128 8192
+	depends on SIRENA_LWM2M_TRANSPORT_COAP_TLS
+	help
+	  The maximum size of a CoAP message the TLS binding accepts.
+
+config SIRENA_LWM2M_COAP_TLS_RESPONSE_TIMEOUT_MS
+	int "Time the binding waits for a server response in milliseconds"
+	default 10000
+	range 100 60000
+	depends on SIRENA_LWM2M_TRANSPORT_COAP_TLS
+	help
+	  The time the TLS binding waits for the answer of the server.
+
+config SIRENA_LWM2M_COAP_TLS_PATH_MAX
+	int "Maximum length of a CoAP request path of the TLS binding"
+	default 128
+	range 32 512
+	depends on SIRENA_LWM2M_TRANSPORT_COAP_TLS
+	help
+	  The length of the request path the TLS binding builds.
+
+config SIRENA_LWM2M_COAP_TLS_OPTION_VALUE_MAX
+	int "Maximum length of a CoAP option value of the TLS binding"
+	default 64
+	range 16 256
+	depends on SIRENA_LWM2M_TRANSPORT_COAP_TLS
+	help
+	  The length of a Uri-Path segment and of a Uri-Query parameter of
+	  the TLS binding.
+
+config SIRENA_LWM2M_COAP_TLS_SEC_TAG
+	int "Secure tag of the CoAP/TLS credentials"
+	default 3
+	range 1 65535
+	depends on SIRENA_LWM2M_TRANSPORT_COAP_TLS
+	help
+	  Secure tag under which the TLS binding registers X.509 material.
+
 config SIRENA_LWM2M_TRANSPORT_NOSEC
 	bool "Allow the NoSec security mode"
 	default n
