@@ -495,7 +495,10 @@ static int coap_tcp_request(const char *path, enum coap_method method,
         int64_t remaining = deadline - k_uptime_get();
         int dec;
 
+        coap_tcp_enforce_pmax();
+
         if (remaining <= 0) {
+            coap_tcp_enforce_pmax();
             return -ETIMEDOUT;
         }
 
@@ -507,11 +510,13 @@ static int coap_tcp_request(const char *path, enum coap_method method,
                 coap_tcp_answer_too_large(client_socket, recv_buffer, recv_oversized);
                 continue;
             }
+            coap_tcp_enforce_pmax();
             return frame_length;
         }
 
         dec = sirena_lwm2m_rfc8323_decode(response_buffer, (size_t)frame_length, &response);
         if (dec != 0) {
+            coap_tcp_enforce_pmax();
             return dec;
         }
 
@@ -522,6 +527,7 @@ static int coap_tcp_request(const char *path, enum coap_method method,
 
         if (coap_tcp_is_request(&response)) {
             coap_tcp_handle_request(&response, client_socket);
+            coap_tcp_enforce_pmax();
             continue;
         }
 
@@ -1086,7 +1092,10 @@ static int csm_exchange(void)
         int64_t remaining = deadline - k_uptime_get();
         int dec;
 
+        coap_tcp_enforce_pmax();
+
         if (remaining <= 0) {
+            coap_tcp_enforce_pmax();
             return -ETIMEDOUT;
         }
 

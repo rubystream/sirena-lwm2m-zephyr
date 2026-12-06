@@ -390,6 +390,11 @@ struct peer_record {
     uint16_t capability_size;
     volatile bool answered;
     volatile bool all_answered;
+    volatile bool observation_registered;
+    volatile bool observation_cancelled;
+    volatile bool notification_seen;
+    volatile uint8_t notification_count;
+    volatile bool auto_cancel;
     struct peer_answer answers[PEER_ANSWER_MAX];
     uint8_t answer_count;
     volatile bool registration_seen;
@@ -493,6 +498,19 @@ static uint16_t peer_uint_option(const struct sirena_lwm2m_rfc8323_message *mess
     }
 
     return 0U;
+}
+
+static bool peer_has_option(const struct sirena_lwm2m_rfc8323_message *message, uint16_t number)
+{
+    uint16_t i;
+
+    for (i = 0U; i < message->option_count; ++i) {
+        if (message->options[i].number == number) {
+            return true;
+        }
+    }
+
+    return false;
 }
 
 static bool peer_has_query(char query[PEER_QUERY_MAX][PEER_QUERY_LEN], uint8_t count,
@@ -655,6 +673,24 @@ static int peer_send_oversized(int fd)
                            payload, sizeof(payload));
 }
 
+static int peer_send_observe(int fd)
+{
+    static const uint8_t token[2] = { 0x70, 0x71 };
+    static const uint8_t options[7] = { 0x60, 0x51, '1', 0x01, '0', 0x01, '1' };
+
+    return peer_send_frame(fd, PEER_CODE_GET, token, sizeof(token), options, sizeof(options), NULL,
+                           0U);
+}
+
+static int peer_send_cancel_observe(int fd)
+{
+    static const uint8_t token[2] = { 0x70, 0x71 };
+    static const uint8_t options[8] = { 0x61, 0x01, 0x51, '1', 0x01, '0', 0x01, '1' };
+
+    return peer_send_frame(fd, PEER_CODE_GET, token, sizeof(token), options, sizeof(options), NULL,
+                           0U);
+}
+
 static int peer_send_ping(int fd)
 {
     static const uint8_t token[2] = { 0xA1, 0xB2 };
@@ -759,6 +795,20 @@ static void peer_handle(const struct sirena_lwm2m_rfc8323_message *message, int 
         if (peer.answer_count >= 6U) {
             peer.all_answered = true;
         }
+
+        if (peer_has_option(message, SIRENA_LWM2M_COAP_OPTION_OBSERVE)) {
+            if (!peer.observation_registered) {
+                peer.observation_registered = true;
+            } else {
+                peer.notification_seen = true;
+                peer.notification_count++;
+            }
+        }
+
+        if (token_length >= 2U && token[0] == 0x70U && token[1] == 0x71U &&
+            !peer_has_option(message, SIRENA_LWM2M_COAP_OPTION_OBSERVE)) {
+            peer.observation_cancelled = true;
+        }
         break;
     }
     case PEER_CODE_DELETE: {
@@ -791,6 +841,10 @@ static void peer_handle(const struct sirena_lwm2m_rfc8323_message *message, int 
         (void)peer_send_execute(fd);
         (void)peer_send_write_attributes(fd);
         (void)peer_send_oversized(fd);
+        (void)peer_send_observe(fd);
+        if (peer.auto_cancel) {
+            (void)peer_send_cancel_observe(fd);
+        }
         break;
     case PEER_KIND_UPDATE:
         (void)peer_send_changed(fd, token, token_length);
@@ -1186,4 +1240,52 @@ ZTEST(sirena_lwm2m_coap_tcp_peer, test_answers_the_ping_of_the_server)
     zassert_equal(peer.pong_token_length, 2, "unexpected pong token length");
     zassert_equal(peer.pong_token[0], 0xA1, "unexpected pong token");
     zassert_equal(peer.pong_token[1], 0xB2, "unexpected pong token");
+}
+
+ZTEST(sirena_lwm2m_coap_tcp_peer, test_observes_and_notifies_over_the_connection)
+{
+    int rc;
+
+    if (peer_start_rc != 0) {
+        ztest_test_skip();
+    }
+
+    rc = sirena_lwm2m_transport_register();
+    zassert_equal(rc, 0, "register failed: %d", rc);
+
+    zassert_true(peer_wait_for(&peer.observation_registered, PEER_TIMEOUT_MS),
+                 "the observation was not registered");
+
+    rc = sirena_lwm2m_set_integer(1, 0, 1, 900);
+    zassert_equal(rc, 0, "value update failed: %d", rc);
+
+    rc = sirena_lwm2m_notify_resource(1, 0, 1);
+    zassert_equal(rc, 1, "the notification must reach the observation: %d", rc);
+
+    zassert_true(peer_wait_for(&peer.notification_seen, PEER_TIMEOUT_MS),
+                 "no notification was received");
+    zassert_true(peer.notification_count >= 1, "no notifications were delivered");
+}
+
+ZTEST(sirena_lwm2m_coap_tcp_peer, test_cancelled_observation_stops_the_notifications)
+{
+    int rc;
+
+    if (peer_start_rc != 0) {
+        ztest_test_skip();
+    }
+
+    peer.auto_cancel = true;
+
+    rc = sirena_lwm2m_transport_register();
+    zassert_equal(rc, 0, "register failed: %d", rc);
+
+    zassert_true(peer_wait_for(&peer.observation_cancelled, PEER_TIMEOUT_MS),
+                 "the observation was not cancelled");
+
+    rc = sirena_lwm2m_set_integer(1, 0, 1, 900);
+    zassert_equal(rc, 0, "value update failed: %d", rc);
+
+    rc = sirena_lwm2m_notify_resource(1, 0, 1);
+    zassert_equal(rc, 0, "a cancelled observation must not be notified: %d", rc);
 }
