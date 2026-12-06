@@ -525,3 +525,14 @@ int sirena_lwm2m_transport_bootstrap(struct sirena_lwm2m_bootstrap_result *resul
     return sirena_lwm2m_engine_submit(SIRENA_LWM2M_ENGINE_OPERATION_BOOTSTRAP, result);
 }
 #endif
+
+void sirena_lwm2m_transport_mark_unregistered(void)
+{
+    transport_registered = false;
+}
+
+void sirena_lwm2m_transport_mark_registered(void)
+{
+    transport_registered = true;
+    transport_last_registration_ms = k_uptime_get();
+}
