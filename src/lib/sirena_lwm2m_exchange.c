@@ -1,11 +1,14 @@
 #include "sirena_lwm2m_exchange.h"
+#if IS_ENABLED(CONFIG_SIRENA_LWM2M_TRANSPORT_COAP) || IS_ENABLED(CONFIG_SIRENA_LWM2M_TRANSPORT_DTLS)
 #include "sirena_lwm2m_coap_endpoint.h"
+#endif
 #include "sirena_lwm2m_link_format.h"
 #include <sirena/lwm2m/object_registry.h>
 #include <sirena/lwm2m/objects.h>
 #include <sirena/lwm2m/transport.h>
 #include <zephyr/kernel.h>
 #include <zephyr/net/coap.h>
+#include <zephyr/sys/util.h>
 #include <zephyr/net/net_ip.h>
 #include <zephyr/sys/util.h>
 #include <errno.h>
@@ -21,7 +24,6 @@
 #define SIRENA_LWM2M_SERVER_BINDING_RESOURCE 7U
 
 #define SIRENA_LWM2M_COAP_REGISTER_PATH "rd"
-#define SIRENA_LWM2M_COAP_BINDING_MODE "U"
 
 int sirena_lwm2m_exchange_status(int16_t code)
 {
@@ -50,6 +52,7 @@ int sirena_lwm2m_exchange_status(int16_t code)
     }
 }
 
+#if IS_ENABLED(CONFIG_SIRENA_LWM2M_TRANSPORT_COAP) || IS_ENABLED(CONFIG_SIRENA_LWM2M_TRANSPORT_DTLS)
 int sirena_lwm2m_exchange_request_to(const struct net_sockaddr_storage *storage,
                                      const char *path, enum coap_method method,
                                      bool content_format_present, uint16_t content_format,
@@ -108,15 +111,16 @@ int sirena_lwm2m_exchange_request(enum sirena_lwm2m_uri_scheme scheme, const cha
                                             location_capacity);
 }
 
+#endif
+
 static int server_lifetime(int64_t *lifetime)
 {
     return sirena_lwm2m_get_integer(SIRENA_LWM2M_SERVER_OBJECT_ID, sirena_lwm2m_objects_active_server_instance(),
                                     SIRENA_LWM2M_SERVER_LIFETIME_RESOURCE, lifetime);
 }
 
-static int server_binding(char *binding, size_t capacity)
+static int server_binding(char *binding, size_t capacity, const char *default_binding_mode)
 {
-    size_t default_length = strlen(SIRENA_LWM2M_COAP_BINDING_MODE);
     size_t length = capacity;
     int rc;
 
@@ -129,17 +133,21 @@ static int server_binding(char *binding, size_t capacity)
     }
 
     if (length == 0U) {
-        if (default_length >= capacity) {
+        const char *mode = default_binding_mode;
+        size_t mode_length = strlen(mode);
+
+        if (mode_length >= capacity) {
             return -ENOMEM;
         }
 
-        memcpy(binding, SIRENA_LWM2M_COAP_BINDING_MODE, default_length + 1U);
+        memcpy(binding, mode, mode_length + 1U);
     }
 
     return 0;
 }
 
-int sirena_lwm2m_exchange_register(char *path, size_t path_capacity, char *payload,
+int sirena_lwm2m_exchange_register(const char *default_binding_mode,
+                                   char *path, size_t path_capacity, char *payload,
                                    size_t payload_capacity, size_t *payload_length)
 {
     const char *endpoint_name = sirena_lwm2m_transport_endpoint_name();
@@ -157,7 +165,7 @@ int sirena_lwm2m_exchange_register(char *path, size_t path_capacity, char *paylo
         return rc;
     }
 
-    rc = server_binding(binding, sizeof(binding));
+    rc = server_binding(binding, sizeof(binding), default_binding_mode);
     if (rc != 0) {
         return rc;
     }
@@ -178,7 +186,8 @@ int sirena_lwm2m_exchange_register(char *path, size_t path_capacity, char *paylo
     return 0;
 }
 
-int sirena_lwm2m_exchange_update(const char *location, char *path, size_t path_capacity)
+int sirena_lwm2m_exchange_update(const char *default_binding_mode,
+                                 const char *location, char *path, size_t path_capacity)
 {
     char binding[CONFIG_SIRENA_LWM2M_SERVER_STRING_MAX + 1U];
     int64_t lifetime;
@@ -190,7 +199,7 @@ int sirena_lwm2m_exchange_update(const char *location, char *path, size_t path_c
         return rc;
     }
 
-    rc = server_binding(binding, sizeof(binding));
+    rc = server_binding(binding, sizeof(binding), default_binding_mode);
     if (rc != 0) {
         return rc;
     }
