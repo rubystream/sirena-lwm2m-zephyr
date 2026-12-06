@@ -20,6 +20,7 @@
 static void coap_tcp_handle_request(const struct sirena_lwm2m_rfc8323_message *message, int fd);
 static void coap_tcp_answer_too_large(int fd, const uint8_t *buffer, size_t length);
 static void coap_tcp_enforce_pmax(void);
+static bool coap_tcp_has_option(const struct sirena_lwm2m_rfc8323_message *message, uint16_t number);
 
 static bool transport_started;
 static int client_socket = -1;
@@ -526,6 +527,10 @@ static int coap_tcp_request(const char *path, enum coap_method method,
 
         if (response.token_length != request.token_length ||
             memcmp(response.token, request_token, request.token_length) != 0) {
+            if (response.code == COAP_RESPONSE_CODE_CONTENT &&
+                coap_tcp_has_option(&response, SIRENA_LWM2M_COAP_OPTION_OBSERVE)) {
+                coap_tcp_enforce_pmax();
+            }
             continue;
         }
 
@@ -863,6 +868,7 @@ static int coap_tcp_poll(int timeout_ms)
     int frame_length;
 
     if (client_socket < 0) {
+        coap_tcp_enforce_pmax();
         return 0;
     }
 
@@ -871,20 +877,26 @@ static int coap_tcp_poll(int timeout_ms)
         if (frame_length == -EMSGSIZE) {
             coap_tcp_answer_too_large(client_socket, recv_buffer, recv_oversized);
         }
+        coap_tcp_enforce_pmax();
         return 0;
     }
 
     if (sirena_lwm2m_rfc8323_decode(buffer, (size_t)frame_length, &message) != 0) {
+        coap_tcp_enforce_pmax();
         return 0;
     }
 
     if (coap_tcp_is_signalling(&message)) {
         coap_tcp_handle_signalling(&message);
+        coap_tcp_enforce_pmax();
         return 0;
     }
 
     if (coap_tcp_is_request(&message)) {
         coap_tcp_handle_request(&message, client_socket);
+    } else if (message.code == COAP_RESPONSE_CODE_CONTENT &&
+               coap_tcp_has_option(&message, SIRENA_LWM2M_COAP_OPTION_OBSERVE)) {
+        coap_tcp_enforce_pmax();
     }
 
     coap_tcp_enforce_pmax();
@@ -1155,6 +1167,7 @@ int sirena_lwm2m_coap_tcp_start_engine(void)
         return rc;
     }
 
+    sirena_lwm2m_endpoint_observers_reset();
     transport_started = true;
     return 0;
 }
@@ -1167,6 +1180,7 @@ int sirena_lwm2m_coap_tcp_stop_engine(void)
     }
 
     recv_used = 0U;
+    sirena_lwm2m_endpoint_observers_reset();
     capability_answered = false;
     location_path[0] = '\0';
     transport_started = false;
