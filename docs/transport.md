@@ -364,6 +364,38 @@ interface "Bad Gateway", while CoAP defines `4.03` as Forbidden and `5.02` as
 Bad Gateway. The binding maps both responses to distinct codes so that the
 caller can tell them apart.
 
+## CoAP/TCP binding
+
+The binding implements the LwM2M registration interface over CoAP over a TCP
+byte stream, as defined by RFC 8323. It reuses the frame codec, the message
+handling and the RFC 8323 message tags from `rfc8323.c`. It is off by default.
+
+```c
+int sirena_lwm2m_coap_tcp_set_endpoint_name(const char *name);
+int sirena_lwm2m_coap_tcp_start(void);
+int sirena_lwm2m_coap_tcp_stop(void);
+int sirena_lwm2m_coap_tcp_get_location_path(char *buffer, size_t *length);
+```
+
+- `sirena_lwm2m_coap_tcp_start()` reads the server URI and the security mode
+  from the Security object, opens the TCP socket, performs the CSM handshake,
+  and registers the device over the connection.
+- When the connection is lost, the device drops its state, clears the
+  observations held by the server and reconnects with a bounded backoff of one
+  to thirty seconds. After a successful reconnect it registers again, so the
+  platform sees the device without a reboot.
+- The plain TCP binding serves only the NoSec security mode. Use the CoAP/TLS
+  binding (`coaps+tcp://`) for a secure transport.
+
+### Error codes
+
+| Code | Meaning |
+| --- | --- |
+| `-EINVAL` | Missing registration, refused security mode, or no endpoint name |
+| `-ENOTSUP` | A security mode or URI scheme the binding does not speak |
+| `-ENOENT` | No Security object provisioned |
+| `-EPROTO` | Malformed or rejected RFC 8323 frame |
+
 ## CoAP/DTLS binding
 
 The binding implements the LwM2M 1.2 registration interface over CoAP over
