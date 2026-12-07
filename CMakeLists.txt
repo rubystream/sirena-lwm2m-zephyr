@@ -30,19 +30,24 @@ endif()
 if(CONFIG_SIRENA_LWM2M_TRANSPORT_COAP OR CONFIG_SIRENA_LWM2M_TRANSPORT_DTLS)
     zephyr_library_sources(
         src/lib/sirena_lwm2m_coap_endpoint.c
+    )
+endif()
+
+if(CONFIG_SIRENA_LWM2M_TRANSPORT_COAP OR CONFIG_SIRENA_LWM2M_TRANSPORT_DTLS OR CONFIG_SIRENA_LWM2M_TRANSPORT_COAP_TCP OR CONFIG_SIRENA_LWM2M_TRANSPORT_COAP_TLS)
+    zephyr_library_sources(
+        src/lib/sirena_lwm2m_endpoint.c
         src/lib/sirena_lwm2m_exchange.c
     )
 endif()
 
-if(CONFIG_SIRENA_LWM2M_TRANSPORT_COAP OR CONFIG_SIRENA_LWM2M_TRANSPORT_DTLS OR
-   CONFIG_SIRENA_LWM2M_TRANSPORT_MQTT)
+if(CONFIG_SIRENA_LWM2M_TRANSPORT_COAP OR CONFIG_SIRENA_LWM2M_TRANSPORT_DTLS OR CONFIG_SIRENA_LWM2M_TRANSPORT_COAP_TCP OR CONFIG_SIRENA_LWM2M_TRANSPORT_COAP_TLS OR CONFIG_SIRENA_LWM2M_TRANSPORT_MQTT)
     zephyr_library_sources(
         src/lib/sirena_lwm2m_link_format.c
         src/lib/sirena_lwm2m_uri.c
     )
 endif()
 
-if(CONFIG_SIRENA_LWM2M_TRANSPORT_DTLS OR CONFIG_SIRENA_LWM2M_TRANSPORT_MQTT)
+if(CONFIG_SIRENA_LWM2M_TRANSPORT_DTLS OR CONFIG_SIRENA_LWM2M_TRANSPORT_MQTT OR CONFIG_SIRENA_LWM2M_TRANSPORT_COAP_TLS)
     zephyr_library_sources(
         src/lib/sirena_lwm2m_credentials.c
     )
@@ -58,6 +63,20 @@ endif()
 if(CONFIG_SIRENA_LWM2M_TRANSPORT_COAP)
     zephyr_library_sources(
         src/lib/sirena_lwm2m_coap.c
+    )
+endif()
+
+if(CONFIG_SIRENA_LWM2M_TRANSPORT_COAP_TCP)
+    zephyr_library_sources(
+        src/lib/sirena_lwm2m_coap_tcp.c
+        src/lib/sirena_lwm2m_rfc8323.c
+    )
+endif()
+
+if(CONFIG_SIRENA_LWM2M_TRANSPORT_COAP_TLS)
+    zephyr_library_sources(
+        src/lib/sirena_lwm2m_coap_tls.c
+        src/lib/sirena_lwm2m_rfc8323.c
     )
 endif()
 

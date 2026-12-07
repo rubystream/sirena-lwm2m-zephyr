@@ -3,6 +3,7 @@
 
 #include <stdint.h>
 #include <sirena/lwm2m/protocol.h>
+#include <stdbool.h>
 
 struct sirena_lwm2m_transport_ops {
     int (*register_client)(void);
@@ -21,6 +22,9 @@ int sirena_lwm2m_transport_deregister(void);
 int sirena_lwm2m_transport_set_endpoint_name(const char *name);
 const char *sirena_lwm2m_transport_endpoint_name(void);
 int sirena_lwm2m_transport_start(void);
+
+void sirena_lwm2m_transport_mark_unregistered(void);
+void sirena_lwm2m_transport_mark_registered(void);
 
 #if IS_ENABLED(CONFIG_SIRENA_LWM2M_BOOTSTRAP)
 #include <sirena/lwm2m/bootstrap.h>

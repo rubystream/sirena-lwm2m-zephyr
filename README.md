@@ -127,6 +127,7 @@ npm run run:sample   # build and run the native simulator sample
 npm run test:protocol  # build and run the protocol tests
 npm run test:protocol-bounds  # build and run the protocol bounds tests
 npm run test:mqtt  # build and run the MQTT transport tests
+npm run test:coap-tcp  # build and run the CoAP/TCP transport tests
 npm run test:sample  # build and run the end-to-end sample tests
 npm run test:conformance  # build and run the two-tier conformance harness
 npm run test:conformance:leshan  # run the Leshan tier of the conformance harness
@@ -151,6 +152,14 @@ to LwM2M `1.1`, the version Leshan implements, and `sirena-lwm2m2-server`
 verifies LwM2M `1.2`. See [the conformance guide](docs/conformance.md).
 
 ## Reference
+
+The transport bindings are the CoAP/UDP binding, the CoAP/DTLS binding, the
+MQTT binding and the CoAP/TCP binding of RFC 8323. The CoAP/TCP binding is
+off by default: it is enabled with
+`CONFIG_SIRENA_LWM2M_TRANSPORT_COAP_TCP` and it is selected by the
+`coap+tcp://` scheme of the server URI. See
+[Transport Bindings](docs/transport.md) for the bindings, their lifecycle and
+their configuration.
 
 The client carries the optional Firmware Update object (5). It is enabled with
 `CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL` on a CoAP or DTLS

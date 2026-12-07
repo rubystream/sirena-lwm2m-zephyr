@@ -1,7 +1,7 @@
 # Transport Bindings
 
 The transport layer connects the LwM2M client core to a server. It is split in
-nine parts:
+twelve parts:
 
 | Part | Header | Implementation |
 | --- | --- | --- |
@@ -9,9 +9,12 @@ nine parts:
 | Engine thread | `src/include/sirena/lwm2m/engine.h` | `src/lib/sirena_lwm2m_engine.c` |
 | CoAP/UDP binding | `src/include/sirena/lwm2m/coap.h` | `src/lib/sirena_lwm2m_coap.c` |
 | CoAP/DTLS binding | `src/include/sirena/lwm2m/dtls.h` | `src/lib/sirena_lwm2m_dtls.c` |
+| CoAP/TCP binding | `src/include/sirena/lwm2m/coap_tcp.h` | `src/lib/sirena_lwm2m_coap_tcp.c` |
+| RFC 8323 frame codec | `src/lib/sirena_lwm2m_rfc8323.h` | `src/lib/sirena_lwm2m_rfc8323.c` |
 | MQTT binding | `src/include/sirena/lwm2m/mqtt.h` | `src/lib/sirena_lwm2m_mqtt.c` |
 | Shared exchange | `src/lib/sirena_lwm2m_exchange.h` | `src/lib/sirena_lwm2m_exchange.c` |
 | CoAP endpoint | `src/lib/sirena_lwm2m_coap_endpoint.h` | `src/lib/sirena_lwm2m_coap_endpoint.c` |
+| Shared request path | `src/lib/sirena_lwm2m_endpoint.h` | `src/lib/sirena_lwm2m_endpoint.c` |
 | Shared link format | `src/lib/sirena_lwm2m_link_format.h` | `src/lib/sirena_lwm2m_link_format.c` |
 | MQTT payload | `src/lib/sirena_lwm2m_mqtt_payload.h` | `src/lib/sirena_lwm2m_mqtt_payload.c` |
 
@@ -28,8 +31,12 @@ the registration payload, the request paths, the server address and the request
 itself with the mapping of its response. A change to the response mapping or to
 the path handling is therefore made once.
 
-The two CoAP bindings share one CoAP endpoint, which owns the socket of the
-transport. Zephyr's CoAP client cannot be used for that: it is response only. It
+The two CoAP/UDP and CoAP/DTLS bindings share one CoAP endpoint, which owns the
+socket of the transport. The CoAP/TCP binding has its own framing and its own
+socket, because RFC 8323 frames a byte stream and not a datagram. All three
+framings feed one shared request path, which answers the requests of the server
+with the same status codes. Zephyr's CoAP client cannot be used for that: it is
+response only. It
 dispatches an incoming datagram by the token of a request the client itself
 sent and answers a request with no matching token with a reset, so a server
 initiated request never reaches the application. It also owns the thread that
@@ -102,6 +109,7 @@ completion.
 | `coaps://` | 0, Pre-Shared Key | CoAP/DTLS | The DTLS binding starts. |
 | `mqtts://` | 0, Pre-Shared Key | MQTT | The MQTT binding starts and protects the connection with TLS. |
 | `coap://` | 3, NoSec | CoAP/UDP | The plaintext binding starts, but only when the noSec development gate is open. |
+| `coap+tcp://` | 3, NoSec | CoAP/TCP | The RFC 8323 TCP binding, off by default. |
 | `mqtt://` | 3, NoSec | MQTT | The MQTT binding starts, but only when the noSec development gate is open. |
 | `coap://` | 0, Pre-Shared Key | none | `-EINVAL`, a pre-shared key server needs the secure scheme. |
 | `coaps://` | 3, NoSec | none | `-EINVAL`, a noSec server has no secure transport. |
@@ -142,6 +150,8 @@ The operations of the engine are the transport operations:
 | `SIRENA_LWM2M_ENGINE_OPERATION_START_DTLS` | Start the secure binding. |
 | `SIRENA_LWM2M_ENGINE_OPERATION_STOP_COAP` | Stop the plaintext binding. |
 | `SIRENA_LWM2M_ENGINE_OPERATION_STOP_DTLS` | Stop the secure binding. |
+| `SIRENA_LWM2M_ENGINE_OPERATION_START_COAP_TCP` | Start the RFC 8323 TCP binding. |
+| `SIRENA_LWM2M_ENGINE_OPERATION_STOP_COAP_TCP` | Stop the RFC 8323 TCP binding. |
 | `SIRENA_LWM2M_ENGINE_OPERATION_START_MQTT` | Start the MQTT binding. |
 | `SIRENA_LWM2M_ENGINE_OPERATION_STOP_MQTT` | Stop the MQTT binding. |
 | `SIRENA_LWM2M_ENGINE_OPERATION_REGISTER` | Register with the server. |
@@ -353,6 +363,38 @@ The LwM2M specification labels the `4.03` response of the registration
 interface "Bad Gateway", while CoAP defines `4.03` as Forbidden and `5.02` as
 Bad Gateway. The binding maps both responses to distinct codes so that the
 caller can tell them apart.
+
+## CoAP/TCP binding
+
+The binding implements the LwM2M registration interface over CoAP over a TCP
+byte stream, as defined by RFC 8323. It reuses the frame codec, the message
+handling and the RFC 8323 message tags from `rfc8323.c`. It is off by default.
+
+```c
+int sirena_lwm2m_coap_tcp_set_endpoint_name(const char *name);
+int sirena_lwm2m_coap_tcp_start(void);
+int sirena_lwm2m_coap_tcp_stop(void);
+int sirena_lwm2m_coap_tcp_get_location_path(char *buffer, size_t *length);
+```
+
+- `sirena_lwm2m_coap_tcp_start()` reads the server URI and the security mode
+  from the Security object, opens the TCP socket, performs the CSM handshake,
+  and registers the device over the connection.
+- When the connection is lost, the device drops its state, clears the
+  observations held by the server and reconnects with a bounded backoff of one
+  to thirty seconds. After a successful reconnect it registers again, so the
+  platform sees the device without a reboot.
+- The plain TCP binding serves only the NoSec security mode. Use the CoAP/TLS
+  binding (`coaps+tcp://`) for a secure transport.
+
+### Error codes
+
+| Code | Meaning |
+| --- | --- |
+| `-EINVAL` | Missing registration, refused security mode, or no endpoint name |
+| `-ENOTSUP` | A security mode or URI scheme the binding does not speak |
+| `-ENOENT` | No Security object provisioned |
+| `-EPROTO` | Malformed or rejected RFC 8323 frame |
 
 ## CoAP/DTLS binding
 
@@ -894,6 +936,11 @@ the attempts are exhausted, the call reports the error of the last attempt.
 | `CONFIG_SIRENA_LWM2M_LWM2M_VERSION` | The LwM2M version the client announces in the registration. The CoAP binding sends it in the `lwm2m` parameter of the registration URI and the MQTT binding sends it in the `version` member of the registration payload. | `1.2` |
 | `CONFIG_SIRENA_LWM2M_TRANSPORT_COAP` | Enables the CoAP/UDP binding. It depends on `CONFIG_COAP` and `CONFIG_COAP_CLIENT` and selects `CONFIG_COAP_EXTENDED_OPTIONS_LEN`. | `y` |
 | `CONFIG_SIRENA_LWM2M_TRANSPORT_DTLS` | Enables the CoAP/DTLS binding. It depends on `CONFIG_COAP`, `CONFIG_COAP_CLIENT`, `CONFIG_NET_SOCKETS`, `CONFIG_MBEDTLS` and `CONFIG_NET_SOCKETS_SOCKOPT_TLS` and selects the mbed TLS PSK key exchange, the DTLS protocol and the CCM and SHA-256 algorithms. | `y` |
+| `CONFIG_SIRENA_LWM2M_TRANSPORT_COAP_TCP` | Enables the CoAP/TCP binding of RFC 8323. It depends on `CONFIG_NET_SOCKETS` and `CONFIG_NET_TCP`. | `n` |
+| `CONFIG_SIRENA_LWM2M_COAP_TCP_MAX_MESSAGE_SIZE` | Maximum size of a CoAP message the TCP binding accepts, the value it announces in its capability message and the size of its frame buffers. | 512 |
+| `CONFIG_SIRENA_LWM2M_COAP_TCP_RESPONSE_TIMEOUT_MS` | Time the TCP binding waits for a server response. | 10000 |
+| `CONFIG_SIRENA_LWM2M_COAP_TCP_PATH_MAX` | Length of the request path the TCP binding builds. | 128 |
+| `CONFIG_SIRENA_LWM2M_COAP_TCP_OPTION_VALUE_MAX` | Length of a Uri-Path segment and of a Uri-Query parameter of the TCP binding. | 64 |
 | `CONFIG_SIRENA_LWM2M_TRANSPORT_NOSEC` | Allows a server that uses the NoSec security mode. It is for development and testing only. | `n` |
 | `CONFIG_SIRENA_LWM2M_PSK_IDENTITY_MAX` | Maximum size of the PSK identity. | 128 |
 | `CONFIG_SIRENA_LWM2M_PSK_KEY_MAX` | Maximum size of the PSK key. | 64 |
@@ -973,6 +1020,8 @@ are documented in [Protocol Core](protocol.md).
 ```sh
 npm run test:coap
 npm run test:coap-override
+npm run test:coap-tcp
+npm run test:coap-tcp-nosec
 npm run test:dtls
 npm run test:dtls-bootstrap
 npm run test:dtls-firmware
