@@ -82,7 +82,8 @@ its exact version `0.7.0`, so the image is built from fixed inputs. The image
 is built on `node:24.22.0-slim`, the Node.js version the repository pins for
 the host toolchain. The image runs the server with its in-memory store on the
 CoAP port `5683` and on the HTTP port `8080`, which is the default of the
-upstream Dockerfile.
+upstream Dockerfile. The Sirena tier starts the CoAP/TCP transport on the same
+port `5683`, so the client registers with `coap+tcp://192.168.0.1:5683`.
 
 The server prints a warning on its standard error when it binds to a
 non-loopback address with the in-memory store. The warning is expected and
@@ -101,8 +102,9 @@ view of the server:
 
 1. **Registration.** The server shows the endpoint with the parameters the
    client claims: the endpoint name `sirena-conformance`, the lifetime `300`,
-   the LwM2M version of the tier, the binding mode `U` and the objects `1`
-   and `3` the client registers.
+   the LwM2M version of the tier, the binding mode of the tier (`U` for
+   Leshan, `T` for the Sirena tier) and the objects `1` and `3` the client
+   registers (the Sirena tier also carries `5`).
 2. **Telemetry.** The server observes the Device 9 Battery Level resource of
    the client and receives the notifications of it with the value the client
    publishes. The harness checks the type of the value as well and fails the
@@ -197,7 +199,8 @@ against a server that is not part of the process.
 4. The harness waits for the device `zeth` to appear, gives its Linux side the
    address `192.168.0.1/24` and brings it up. The Zephyr side takes the
    address `192.168.0.2/24` from `CONFIG_NET_CONFIG_MY_IPV4_ADDR`.
-5. The client registers with `coap://192.168.0.1:5683`. The registration
+5. The Leshan client registers with `coap://192.168.0.1:5683` and the Sirena
+   client with `coap+tcp://192.168.0.1:5683`. The registration
    reaches the server through the TAP device, and the answer of the server
    travels back the same way.
 6. The harness drives the server through its REST API: it observes the
@@ -277,7 +280,7 @@ instance the bootstrap server writes:
 {
   "deleteTargets": ["/0", "/1"],
   "securityInstances": [{"0": "<the server uri>", "1": false, "2": 3}],
-  "serverInstances": [{"0": 1, "1": 301, "7": "U"}]
+  "serverInstances": [{"0": 1, "1": 301, "7": "T"}]
 }
 ```
 

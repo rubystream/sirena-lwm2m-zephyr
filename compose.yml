@@ -99,6 +99,7 @@ services:
     command:
       - "--store=memory"
       - "--coap-port=5783"
+      - "--coap-tcp-port=5783"
       - "--http-port=8090"
 
   sirena-client:
