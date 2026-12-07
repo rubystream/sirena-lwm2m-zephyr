@@ -19,4 +19,4 @@ RUN apt-get update \
 
 WORKDIR /opt/sirena
 
-ENTRYPOINT ["sirena", "--store=memory", "--coap-port=5683", "--http-port=8080"]
+ENTRYPOINT ["sirena", "--store=memory", "--coap-port=5683", "--coap-tcp-port=5683", "--http-port=8080"]
