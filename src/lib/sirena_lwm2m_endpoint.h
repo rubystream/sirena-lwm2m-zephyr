@@ -26,27 +26,8 @@ struct sirena_lwm2m_endpoint_request {
     const uint8_t *payload;
     size_t payload_length;
     size_t payload_total_length;
-    size_t total_length;
-    size_t chunked_length;
-    size_t stream_length;
     size_t (*payload_reader)(void *context, void *buffer, size_t size);
-    size_t (*payload_read)(void *context, void *buffer, size_t size);
-    size_t (*read_payload)(void *context, void *buffer, size_t size);
-    size_t (*reader)(void *context, void *buffer, size_t size);
     void *payload_reader_context;
-    void *payload_read_context;
-    void *reader_context;
-    void *payload_context;
-    struct {
-        size_t total_length;
-        size_t (*read)(void *context, void *buffer, size_t size);
-        void *context;
-    } payload_stream;
-    struct {
-        size_t total_length;
-        size_t (*read)(void *context, void *buffer, size_t size);
-        void *context;
-    } stream;
     const uint16_t *accepted;
     size_t accepted_count;
     bool accepted_error;
