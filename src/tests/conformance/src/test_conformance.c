@@ -89,6 +89,8 @@ static size_t harness_firmware_received;
 static size_t harness_firmware_kept;
 static size_t harness_firmware_received_checksum;
 static size_t harness_firmware_kept_checksum;
+static bool harness_firmware_completed;
+static enum sirena_lwm2m_firmware_update_result harness_firmware_failure;
 
 static int harness_notify_firmware_state(void)
 {
@@ -102,11 +104,16 @@ static void harness_firmware_begin(size_t total_size, void *user_data)
 
 	(void)user_data;
 
+	k_mutex_lock(&harness_lock, K_FOREVER);
 	harness_firmware_total = total_size;
 	harness_firmware_received = 0U;
 	harness_firmware_kept = 0U;
 	harness_firmware_received_checksum = 0U;
 	harness_firmware_kept_checksum = 0U;
+	harness_firmware_completed = false;
+	harness_firmware_failure = SIRENA_LWM2M_FIRMWARE_UPDATE_RESULT_NONE;
+	k_mutex_unlock(&harness_lock);
+
 	memset(harness_firmware_package, 0, sizeof(harness_firmware_package));
 
 	printk("sirena lwm2m conformance harness: the firmware transfer began with %u bytes\n",
@@ -125,6 +132,8 @@ static void harness_firmware_chunk(const void *data, size_t length, void *user_d
 
 	(void)user_data;
 
+	k_mutex_lock(&harness_lock, K_FOREVER);
+
 	for (i = 0U; i < length; ++i) {
 	    harness_firmware_received_checksum += bytes[i];
 	}
@@ -140,6 +149,8 @@ static void harness_firmware_chunk(const void *data, size_t length, void *user_d
 	}
 
 	harness_firmware_received += length;
+
+	k_mutex_unlock(&harness_lock);
 }
 
 static void harness_firmware_complete(void *user_data)
@@ -147,6 +158,10 @@ static void harness_firmware_complete(void *user_data)
 	int rc;
 
 	(void)user_data;
+
+	k_mutex_lock(&harness_lock, K_FOREVER);
+	harness_firmware_completed = true;
+	k_mutex_unlock(&harness_lock);
 
 	printk("sirena lwm2m conformance harness: the firmware package completed with %u bytes\n",
 	       (unsigned)harness_firmware_received);
@@ -195,8 +210,14 @@ static bool harness_firmware_install(const char *name, const char *version, void
 static void harness_firmware_fail(enum sirena_lwm2m_firmware_update_result result,
 	                             void *user_data)
 {
-	(void)result;
 	(void)user_data;
+
+	k_mutex_lock(&harness_lock, K_FOREVER);
+	harness_firmware_failure = result;
+	k_mutex_unlock(&harness_lock);
+
+	printk("sirena lwm2m conformance harness: the firmware transfer failed with the result %d\n",
+	       (int)result);
 }
 
 static struct sirena_lwm2m_firmware_update_callbacks harness_firmware_callbacks = {
@@ -374,6 +395,26 @@ static bool harness_write_applied(void)
 	return strcmp(value, CONFIG_SIRENA_LWM2M_CONFORMANCE_WRITE_VALUE) == 0;
 }
 
+#if IS_ENABLED(CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL)
+static bool harness_firmware_transferred(void)
+{
+	bool completed;
+	size_t received;
+
+	k_mutex_lock(&harness_lock, K_FOREVER);
+	completed = harness_firmware_completed;
+	received = harness_firmware_received;
+	k_mutex_unlock(&harness_lock);
+
+	return completed && received == CONFIG_SIRENA_LWM2M_CONFORMANCE_FIRMWARE_PACKAGE_SIZE;
+}
+#else
+static bool harness_firmware_transferred(void)
+{
+	return true;
+}
+#endif
+
 ZTEST_SUITE(sirena_lwm2m_conformance, NULL, NULL, NULL, NULL, NULL);
 
 ZTEST(sirena_lwm2m_conformance, test_the_client_registers_publishes_telemetry_and_takes_a_command)
@@ -452,7 +493,8 @@ ZTEST(sirena_lwm2m_conformance, test_the_client_registers_publishes_telemetry_an
 		(void)harness_publish_telemetry();
 
 		if (harness_notification_count() > 0U && harness_write_applied() &&
-		    harness_command_seen(&object_id, &instance_id, &resource_id)) {
+		    harness_command_seen(&object_id, &instance_id, &resource_id) &&
+		    harness_firmware_transferred()) {
 			break;
 		}
 
@@ -469,6 +511,16 @@ ZTEST(sirena_lwm2m_conformance, test_the_client_registers_publishes_telemetry_an
 	zassert_equal(instance_id, HARNESS_INSTANCE_ID, "the command carries an unexpected instance");
 	zassert_equal(resource_id, HARNESS_REBOOT_RESOURCE_ID,
 		      "the command carries an unexpected resource");
+
+#if IS_ENABLED(CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL)
+	zassert_true(harness_firmware_transferred(),
+		     "the client did not receive the whole firmware package");
+	zassert_equal(harness_firmware_received,
+		      CONFIG_SIRENA_LWM2M_CONFORMANCE_FIRMWARE_PACKAGE_SIZE,
+		      "the client received another number of bytes than the server wrote");
+	zassert_equal(harness_firmware_failure, SIRENA_LWM2M_FIRMWARE_UPDATE_RESULT_NONE,
+		      "the firmware transfer failed");
+#endif
 
 	rc = sirena_lwm2m_transport_deregister();
 	zassert_equal(rc, 0, "the deregistration failed: %d", rc);
