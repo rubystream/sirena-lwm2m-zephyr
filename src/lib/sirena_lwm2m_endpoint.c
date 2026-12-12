@@ -284,7 +284,11 @@ int sirena_lwm2m_endpoint_execute(const struct sirena_lwm2m_endpoint_request *re
 
         endpoint_chunked_components(request, &chunked_total, &chunked_reader, &chunked_context);
 
-        if (chunked_reader != NULL && request->code == COAP_METHOD_PUT) {
+        if (chunked_reader != NULL) {
+            if (request->code != COAP_METHOD_PUT) {
+                response->code = COAP_RESPONSE_CODE_BAD_REQUEST;
+                return 0;
+            }
             bool is_firmware_target = false;
 
 #if IS_ENABLED(CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL)
@@ -332,11 +336,9 @@ int sirena_lwm2m_endpoint_execute(const struct sirena_lwm2m_endpoint_request *re
                     }
 
                     if (chunked_total != 0U && received + got > chunked_total) {
-                        got = chunked_total - received;
-                    }
-
-                    if (got == 0U) {
-                        break;
+                        response->code = COAP_RESPONSE_CODE_BAD_REQUEST;
+                        (void)sirena_lwm2m_firmware_update_reset();
+                        return 0;
                     }
 
                     rc = sirena_lwm2m_firmware_update_transfer_block(chunk, got);
