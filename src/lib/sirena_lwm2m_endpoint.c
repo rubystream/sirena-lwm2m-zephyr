@@ -284,6 +284,11 @@ int sirena_lwm2m_endpoint_execute(const struct sirena_lwm2m_endpoint_request *re
 
         endpoint_chunked_components(request, &chunked_total, &chunked_reader, &chunked_context);
 
+        if (chunked_reader != NULL && request->payload_length != 0U) {
+            response->code = COAP_RESPONSE_CODE_BAD_REQUEST;
+            return 0;
+        }
+
         if (chunked_reader != NULL) {
             if (request->code != COAP_METHOD_PUT) {
                 response->code = COAP_RESPONSE_CODE_BAD_REQUEST;
@@ -311,6 +316,12 @@ int sirena_lwm2m_endpoint_execute(const struct sirena_lwm2m_endpoint_request *re
             }
 
 #if IS_ENABLED(CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL)
+            if (chunked_total == 0U) {
+                (void)sirena_lwm2m_firmware_update_reset();
+                response->code = COAP_RESPONSE_CODE_CHANGED;
+                return 0;
+            }
+
             {
                 uint8_t chunk[64];
                 size_t received = 0U;
