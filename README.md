@@ -166,10 +166,11 @@ verifies LwM2M `1.2`. See [the conformance guide](docs/conformance.md).
 ## Reference
 
 The transport bindings are the CoAP/UDP binding, the CoAP/DTLS binding, the
-MQTT binding and the CoAP/TCP binding of RFC 8323. The CoAP/TCP binding is
-off by default: it is enabled with
-`CONFIG_SIRENA_LWM2M_TRANSPORT_COAP_TCP` and it is selected by the
-`coap+tcp://` scheme of the server URI. See
+MQTT binding, the CoAP/TCP binding of RFC 8323 and the CoAP/TLS binding. The
+CoAP/TCP and the CoAP/TLS bindings are off by default: they are enabled with
+`CONFIG_SIRENA_LWM2M_TRANSPORT_COAP_TCP` and
+`CONFIG_SIRENA_LWM2M_TRANSPORT_COAP_TLS`, and they are selected by the
+`coap+tcp://` and the `coaps+tcp://` schemes of the server URI. See
 [Transport Bindings](docs/transport.md) for the bindings, their lifecycle and
 their configuration.
 
@@ -181,9 +182,9 @@ restart. See [Built-in LwM2M Objects](docs/objects.md) for the object, the
 application contract and the bounds.
 
 The CoAP/TCP and the CoAP/TLS bindings carry a firmware package that is
-larger than one frame: the binding reads the header of the frame and streams
-the payload out of the socket to the application in chunks, so that the image
-never reaches the client whole. The binding holds a fixed header buffer and
+larger than the frame the default announced maximum accepts: the binding
+reads the header of the frame and streams the payload out of the socket to
+the application in chunks, so that the image never reaches the client whole. The binding holds a fixed header buffer and
 one chunk buffer, so raising the announced maximum does not raise the memory
 the binding holds. See [Transport Bindings](docs/transport.md) for the ceiling,
 the chunk size and the refusals.

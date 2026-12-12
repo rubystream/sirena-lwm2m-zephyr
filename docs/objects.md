@@ -599,13 +599,15 @@ the datagram path: `begin` carries the size of the package, `chunk` carries
 the bytes of every piece of it and `complete` fires when the last piece
 arrived. What differs is the shape of the pieces: over a datagram binding
 they are the CoAP blocks of the RFC 7959 transfer, over a TCP binding they
-are the chunks of the frame, `CONFIG_SIRENA_LWM2M_COAP_TCP_BLOCK_SIZE` and
-`CONFIG_SIRENA_LWM2M_COAP_TLS_BLOCK_SIZE` bytes each. The size limit
-`CONFIG_SIRENA_LWM2M_FIRMWARE_PACKAGE_SIZE_MAX` applies the same way, and a
-package that crosses it is refused before the first chunk reaches the
-application. A transfer that stalls or whose connection is cut off ends with
-a failure: the application is told once through the fail callback, the state
-returns to idle and the abandoned package cannot be installed later.
+are the chunks of the frame, the effective block size of the binding. The size
+limit `CONFIG_SIRENA_LWM2M_FIRMWARE_PACKAGE_SIZE_MAX` applies the same way,
+and a package that crosses it is refused before the first chunk reaches the
+application; the datagram path answers that refusal with `4.00 Bad Request`
+in a single message and with `4.13 Request Entity Too Large` in a block, the
+TCP path answers it with `4.13 Request Entity Too Large`. A transfer that
+stalls or whose connection is cut off ends with a failure: the application is
+told once through the fail callback, the state returns to idle and the
+abandoned package cannot be installed later.
 
 ### What the support does not cover
 
