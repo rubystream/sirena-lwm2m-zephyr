@@ -378,17 +378,18 @@ config SIRENA_LWM2M_COAP_TCP_MAX_MESSAGE_SIZE
 	  and the device agree on the largest frame.
 
 	  It is a policy number, not a memory cost: the binding keeps a
-	  header-and-options buffer, one payload buffer and one block
-	  buffer, so raising this limit does not raise the memory the
-	  binding holds. A frame that is larger is refused with 4.13 and
-	  the connection stays in sync.
+	  header-and-options buffer and one chunk buffer, so raising this
+	  limit does not raise the memory the binding holds. A frame that
+	  is larger is refused with 4.13 and the connection stays in sync.
 
-	  A frame whose payload is larger than the protocol payload limit
-	  is refused with 4.13 as well, unless the frame carries a
-	  firmware package: that payload is streamed to the application in
-	  chunks and is never assembled in the client. The frame itself is
-	  always accepted and consumed, so the refusal answers the request
-	  and the connection stays in sync.
+	  The binding holds the header, the options and the payload of a
+	  frame in those two buffers, so a frame whose options do not fit
+	  the header-and-options buffer, or whose payload is larger than
+	  the protocol payload limit, is refused with 4.13 as well. The
+	  payload of a firmware package is the exception: it is streamed to
+	  the application in chunks and is never assembled in the client.
+	  The frame itself is always accepted and consumed, so a refusal
+	  answers the request and the connection stays in sync.
 
 config SIRENA_LWM2M_COAP_TCP_BLOCK_SIZE
 	int "CoAP block size in bytes for firmware package reception over CoAP/TCP"

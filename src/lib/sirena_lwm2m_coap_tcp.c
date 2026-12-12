@@ -22,11 +22,20 @@
 #define COAP_TCP_RECONNECT_BACKOFF_MAX_MS 30000U
 
 #define COAP_TCP_PAYLOAD_MAX (CONFIG_SIRENA_LWM2M_PROTOCOL_PAYLOAD_MAX)
-#define COAP_TCP_FRAME_MAX                                                        \
+#define COAP_TCP_SEND_MAX                                                        \
     ((CONFIG_SIRENA_LWM2M_REGISTRATION_PAYLOAD_MAX > COAP_TCP_PAYLOAD_MAX        \
           ? CONFIG_SIRENA_LWM2M_REGISTRATION_PAYLOAD_MAX                         \
           : COAP_TCP_PAYLOAD_MAX) +                                               \
      CONFIG_SIRENA_LWM2M_COAP_TCP_PATH_MAX + 64U)
+#define COAP_TCP_RECV_MAX (512U)
+#if IS_ENABLED(CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL)
+#define COAP_TCP_CHUNK_MAX                                                        \
+    (CONFIG_SIRENA_LWM2M_COAP_TCP_BLOCK_SIZE > COAP_TCP_PAYLOAD_MAX              \
+         ? CONFIG_SIRENA_LWM2M_COAP_TCP_BLOCK_SIZE                               \
+         : COAP_TCP_PAYLOAD_MAX)
+#else
+#define COAP_TCP_CHUNK_MAX (COAP_TCP_PAYLOAD_MAX)
+#endif
 
 static void coap_tcp_handle_request(struct sirena_lwm2m_rfc8323_message *message, int fd);
 static void coap_tcp_answer_too_large(int fd, const uint8_t *token, uint8_t token_length);
@@ -176,12 +185,10 @@ static ssize_t send_all(int fd, const uint8_t *buffer, size_t length)
     return (ssize_t)offset;
 }
 
-static uint8_t recv_buffer[COAP_TCP_FRAME_MAX];
+static uint8_t recv_buffer[COAP_TCP_RECV_MAX];
 static size_t recv_used = 0U;
-static uint8_t payload_buffer[COAP_TCP_PAYLOAD_MAX];
-#if IS_ENABLED(CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL)
-static uint8_t block_buffer[CONFIG_SIRENA_LWM2M_COAP_TCP_BLOCK_SIZE];
-#endif
+static uint8_t chunk_buffer[COAP_TCP_CHUNK_MAX];
+static size_t payload_received = 0U;
 
 static size_t coap_tcp_drain(int fd, size_t remaining, int64_t deadline)
 {
@@ -305,27 +312,28 @@ static int coap_tcp_receive_payload(int fd, struct sirena_lwm2m_rfc8323_message 
 {
     size_t buffered = coap_tcp_buffered_payload(message);
 
-    if (message->payload_length > sizeof(payload_buffer)) {
+    if (message->payload_length > COAP_TCP_PAYLOAD_MAX) {
         return -EMSGSIZE;
     }
 
-    if (buffered > 0U) {
-        memcpy(payload_buffer, &recv_buffer[message->header_length], buffered);
+    if (payload_received == 0U && buffered > 0U) {
+        memcpy(chunk_buffer, &recv_buffer[message->header_length], buffered);
+        payload_received = buffered;
     }
 
-    while (buffered < message->payload_length) {
-        ssize_t got = coap_tcp_read_bytes(fd, payload_buffer + buffered,
-                                          message->payload_length - buffered, deadline);
+    while (payload_received < message->payload_length) {
+        ssize_t got = coap_tcp_read_bytes(fd, chunk_buffer + payload_received,
+                                          message->payload_length - payload_received, deadline);
 
         if (got <= 0) {
             return (int)got;
         }
 
-        buffered += (size_t)got;
+        payload_received += (size_t)got;
     }
 
     if (message->payload_length > 0U) {
-        message->payload = payload_buffer;
+        message->payload = chunk_buffer;
     }
 
     return 0;
@@ -338,6 +346,8 @@ static size_t coap_tcp_consumed(const struct sirena_lwm2m_rfc8323_message *messa
 
 static void coap_tcp_release_frame(size_t consumed)
 {
+    payload_received = 0U;
+
     if (recv_used > consumed) {
         memmove(recv_buffer, recv_buffer + consumed, recv_used - consumed);
         recv_used -= consumed;
@@ -387,7 +397,7 @@ static int coap_tcp_send_capability(void)
         (uint8_t)(CONFIG_SIRENA_LWM2M_COAP_TCP_MAX_MESSAGE_SIZE >> 8),
         (uint8_t)(CONFIG_SIRENA_LWM2M_COAP_TCP_MAX_MESSAGE_SIZE & 0xFFU),
     };
-    static uint8_t buffer[COAP_TCP_FRAME_MAX];
+    static uint8_t buffer[COAP_TCP_SEND_MAX];
     static struct sirena_lwm2m_rfc8323_message csm;
     size_t length = 0U;
 
@@ -407,7 +417,7 @@ static int coap_tcp_send_capability(void)
 
 static int coap_tcp_send_pong(const struct sirena_lwm2m_rfc8323_message *message)
 {
-    static uint8_t buffer[COAP_TCP_FRAME_MAX];
+    static uint8_t buffer[COAP_TCP_SEND_MAX];
     static struct sirena_lwm2m_rfc8323_message pong;
     size_t length = 0U;
 
@@ -484,7 +494,7 @@ static int coap_tcp_request(const char *path, enum coap_method method,
                             size_t location_capacity)
 {
     static struct sirena_lwm2m_rfc8323_message request;
-    static uint8_t request_inner[COAP_TCP_FRAME_MAX];
+    static uint8_t request_inner[COAP_TCP_SEND_MAX];
     size_t request_length = 0U;
     char *query;
     static char path_copy[CONFIG_SIRENA_LWM2M_COAP_TCP_PATH_MAX + 1U];
@@ -637,7 +647,7 @@ static int coap_tcp_request(const char *path, enum coap_method method,
     }
 
     if (payload != NULL && payload_length > 0U) {
-        if (payload_length > COAP_TCP_FRAME_MAX) {
+        if (payload_length > COAP_TCP_SEND_MAX) {
             return -ENOMEM;
         }
         request.payload = payload;
@@ -701,7 +711,9 @@ static int coap_tcp_request(const char *path, enum coap_method method,
                 coap_tcp_refuse_payload(client_socket, &response, deadline);
                 continue;
             }
-            coap_tcp_connection_lost();
+            if (dec != -ETIMEDOUT) {
+                coap_tcp_connection_lost();
+            }
             coap_tcp_enforce_pmax();
             return dec;
         }
@@ -899,7 +911,7 @@ static uint16_t coap_tcp_uint_value(const struct sirena_lwm2m_rfc8323_option *op
 
 static int coap_tcp_send_code(int fd, uint8_t code, const uint8_t *token, uint8_t token_length)
 {
-    static uint8_t buffer[COAP_TCP_FRAME_MAX];
+    static uint8_t buffer[COAP_TCP_SEND_MAX];
     static struct sirena_lwm2m_rfc8323_message reply;
     size_t length = 0U;
 
@@ -967,7 +979,7 @@ static void coap_tcp_handle_request(struct sirena_lwm2m_rfc8323_message *message
 {
     struct sirena_lwm2m_endpoint_request request = {0};
     struct sirena_lwm2m_endpoint_response response = {0};
-    static uint8_t response_buffer[COAP_TCP_FRAME_MAX];
+    static uint8_t response_buffer[COAP_TCP_SEND_MAX];
     static struct sirena_lwm2m_rfc8323_message reply;
     uint16_t path[SIRENA_LWM2M_ENDPOINT_PATH_SEGMENTS] = { 0 };
     uint16_t accepted[CONFIG_SIRENA_LWM2M_ACCEPTED_FORMATS_MAX];
@@ -1028,15 +1040,13 @@ static void coap_tcp_handle_request(struct sirena_lwm2m_rfc8323_message *message
         request.payload_reader = coap_tcp_payload_reader;
         request.payload_reader_context = &stream;
         request.payload_block_size = coap_tcp_effective_block_size();
-#if IS_ENABLED(CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL)
-        request.payload_block_buffer = block_buffer;
-#endif
+        request.payload_block_buffer = chunk_buffer;
     } else {
         rc = coap_tcp_receive_payload(fd, message, deadline);
         if (rc != 0) {
             if (rc == -EMSGSIZE) {
                 coap_tcp_refuse_payload(fd, message, deadline);
-            } else {
+            } else if (rc != -ETIMEDOUT) {
                 coap_tcp_connection_lost();
             }
             return;
@@ -1223,6 +1233,10 @@ static int coap_tcp_poll(int timeout_ms)
             coap_tcp_enforce_pmax();
             return 0;
         }
+        if (rc == -ETIMEDOUT) {
+            coap_tcp_enforce_pmax();
+            return 0;
+        }
         if (rc != 0) {
             coap_tcp_connection_lost();
             coap_tcp_enforce_pmax();
@@ -1285,7 +1299,7 @@ static int coap_tcp_notify(uint16_t object_id, uint16_t instance_id, uint16_t re
         observer->sequence++;
 
         {
-            static uint8_t buffer[COAP_TCP_FRAME_MAX];
+            static uint8_t buffer[COAP_TCP_SEND_MAX];
             static struct sirena_lwm2m_rfc8323_message reply;
             size_t encoded_length = 0U;
             struct sirena_lwm2m_rfc8323_option *option;
@@ -1472,7 +1486,9 @@ static int csm_exchange(void)
                 coap_tcp_refuse_payload(client_socket, &server, deadline);
                 continue;
             }
-            coap_tcp_connection_lost();
+            if (dec != -ETIMEDOUT) {
+                coap_tcp_connection_lost();
+            }
             return dec;
         }
 

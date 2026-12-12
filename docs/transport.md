@@ -393,11 +393,13 @@ int sirena_lwm2m_coap_tcp_get_location_path(char *buffer, size_t *length);
   `2.04 Changed`, when the last chunk reached the application. A frame larger
   than `CONFIG_SIRENA_LWM2M_COAP_TCP_MAX_MESSAGE_SIZE` is refused with
   `4.13 Request Entity Too Large`, the frame is drained off the socket and the
-  connection stays in sync. A frame whose payload is larger than the protocol
-  payload limit is refused with `4.13 Request Entity Too Large` as well,
-  unless it carries a firmware package. The frame itself is always accepted
-  and consumed: the refusal answers the request, not the frame, so the
-  connection stays in sync.
+  connection stays in sync. The binding holds the header, the options and the
+  payload of a frame in its header-and-options buffer and in its chunk
+  buffer, so a frame whose options do not fit the first buffer, or whose
+  payload is larger than the protocol payload limit, is refused with
+  `4.13 Request Entity Too Large` as well, unless it carries a firmware
+  package. The frame itself is always accepted and consumed: the refusal
+  answers the request, not the frame, so the connection stays in sync.
 
 ### Error codes
 
