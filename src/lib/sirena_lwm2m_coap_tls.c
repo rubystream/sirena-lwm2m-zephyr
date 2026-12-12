@@ -937,7 +937,7 @@ static int coap_tls_send_code(int fd, uint8_t code, const uint8_t *token, uint8_
 
 static void coap_tls_answer_too_large(int fd, const uint8_t *token, uint8_t token_length)
 {
-    printk("sirena lwm2m coap/tcp: the frame exceeds the announced maximum message size %u\n",
+    printk("sirena lwm2m coap/tls: the frame exceeds the announced maximum message size %u\n",
            (unsigned)CONFIG_SIRENA_LWM2M_COAP_TLS_MAX_MESSAGE_SIZE);
 
     (void)coap_tls_send_code(fd, COAP_RESPONSE_CODE_REQUEST_TOO_LARGE, token, token_length);
@@ -945,7 +945,7 @@ static void coap_tls_answer_too_large(int fd, const uint8_t *token, uint8_t toke
 
 static void coap_tls_answer_payload_too_large(int fd, const uint8_t *token, uint8_t token_length)
 {
-    printk("sirena lwm2m coap/tcp: the payload of the frame does not fit the receive buffer\n");
+    printk("sirena lwm2m coap/tls: the payload of the frame does not fit the receive buffer\n");
 
     (void)coap_tls_send_code(fd, COAP_RESPONSE_CODE_REQUEST_TOO_LARGE, token, token_length);
 }
@@ -1654,6 +1654,7 @@ int sirena_lwm2m_coap_tls_start_engine(void)
     }
 
     recv_used = 0U;
+    payload_received = 0U;
 
     server = (struct net_sockaddr *)&storage;
     {
@@ -1695,10 +1696,14 @@ int sirena_lwm2m_coap_tls_stop_engine(void)
     sirena_lwm2m_credentials_release((sec_tag_t)CONFIG_SIRENA_LWM2M_COAP_TLS_SEC_TAG);
 
     recv_used = 0U;
+    payload_received = 0U;
     sirena_lwm2m_endpoint_observers_reset();
     capability_answered = false;
     location_path[0] = '\0';
     transport_started = false;
+#if IS_ENABLED(CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL)
+    (void)sirena_lwm2m_firmware_update_abort_transfer();
+#endif
     return 0;
 }
 

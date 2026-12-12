@@ -953,7 +953,7 @@ static void peer_handle(const struct sirena_lwm2m_rfc8323_message *message, int 
         if (strcmp(path, "/rd") == 0) {
             kind = PEER_KIND_REGISTRATION;
             peer.registration_seen = true;
-    peer.registration_count++;
+            peer.registration_count++;
             peer.registration_code = message->code;
             memcpy(peer.registration_path, path, strlen(path) + 1U);
             peer.registration_query_count = query_count;
@@ -994,7 +994,7 @@ static void peer_handle(const struct sirena_lwm2m_rfc8323_message *message, int 
         }
 
             answer->seen = true;
-        answer->code = message->code;
+            answer->code = message->code;
         if (token_length == 2U && token[0] == PEER_LARGE_PAYLOAD_TOKEN_0 &&
             token[1] == PEER_LARGE_PAYLOAD_TOKEN_1) {
             peer.large_payload_answered = true;
@@ -1581,8 +1581,8 @@ ZTEST(sirena_lwm2m_coap_tls_peer, test_aborts_an_interrupted_transfer)
                   "the abandoned package can still be installed");
 }
 
-#if defined(CONFIG_SIRENA_LWM2M_COAP_TCP_RESPONSE_TIMEOUT_MS) && \
-    (CONFIG_SIRENA_LWM2M_COAP_TCP_RESPONSE_TIMEOUT_MS <= 2000)
+#if defined(CONFIG_SIRENA_LWM2M_COAP_TLS_RESPONSE_TIMEOUT_MS) && \
+    (CONFIG_SIRENA_LWM2M_COAP_TLS_RESPONSE_TIMEOUT_MS <= 2000)
 
 ZTEST(sirena_lwm2m_coap_tls_peer, test_ends_a_stalled_transfer_with_a_failure)
 {
@@ -1668,7 +1668,7 @@ ZTEST(sirena_lwm2m_coap_tls_peer, test_registers_over_the_connection)
     zassert_str_equal(peer.registration_path, "/rd", "unexpected registration path");
     zassert_equal(peer.registration_query_count, 4, "one option per query parameter expected");
     zassert_true(peer_has_query(peer.registration_query, peer.registration_query_count,
-                                 "ep=sirena-tcp-test"), "missing endpoint name");
+                                 "ep=sirena-tls-test"), "missing endpoint name");
     zassert_true(peer_has_query(peer.registration_query, peer.registration_query_count, "lt=300"),
                  "missing lifetime");
     zassert_true(peer_has_query(peer.registration_query, peer.registration_query_count, "lwm2m=1.2"),

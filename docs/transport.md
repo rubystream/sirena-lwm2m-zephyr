@@ -435,8 +435,8 @@ int sirena_lwm2m_coap_tls_get_location_path(char *buffer, size_t *length);
   certificate, the trust anchor and the private key from the Security object,
   registers them under the secure tag of
   `CONFIG_SIRENA_LWM2M_COAP_TLS_SEC_TAG` and verifies the certificate of the
-  server against the trust anchor. The host name of the server URI is the name
-  the certificate of the server is verified against.
+  server against the trust anchor. The name of the server is the address of
+  the server URI, and the certificate of the server is verified against it.
 - The binding announces its own ceiling,
   `CONFIG_SIRENA_LWM2M_COAP_TLS_MAX_MESSAGE_SIZE` (512 bytes by default), and
   accepts frames up to it. A larger frame is refused with
