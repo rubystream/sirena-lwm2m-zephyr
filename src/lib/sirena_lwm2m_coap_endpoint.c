@@ -324,8 +324,13 @@ static void endpoint_send_block_response(uint8_t response_type, uint16_t message
 
 static size_t endpoint_firmware_block_limit(void)
 {
-    return sirena_lwm2m_effective_block_size(CONFIG_SIRENA_LWM2M_COAP_BLOCK_SIZE,
-                                             CONFIG_SIRENA_LWM2M_COAP_MESSAGE_MAX);
+    size_t ceiling = CONFIG_SIRENA_LWM2M_COAP_MESSAGE_MAX;
+
+    if (ceiling > 2048U) {
+        ceiling = 2048U;
+    }
+
+    return sirena_lwm2m_effective_block_size(CONFIG_SIRENA_LWM2M_COAP_BLOCK_SIZE, ceiling);
 }
 #endif
 

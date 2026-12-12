@@ -22,8 +22,21 @@
 #define COAP_TCP_RECONNECT_BACKOFF_MIN_MS 1000U
 #define COAP_TCP_RECONNECT_BACKOFF_MAX_MS 30000U
 
-static void coap_tcp_handle_request(const struct sirena_lwm2m_rfc8323_message *message, int fd);
-static void coap_tcp_answer_too_large(int fd, const uint8_t *buffer, size_t length);
+#define COAP_TCP_PAYLOAD_MAX                                                          \
+    (CONFIG_SIRENA_LWM2M_REGISTRATION_PAYLOAD_MAX > CONFIG_SIRENA_LWM2M_PROTOCOL_PAYLOAD_MAX \
+         ? CONFIG_SIRENA_LWM2M_REGISTRATION_PAYLOAD_MAX                              \
+         : CONFIG_SIRENA_LWM2M_PROTOCOL_PAYLOAD_MAX)
+#define COAP_TCP_FRAME_MAX \
+    (COAP_TCP_PAYLOAD_MAX + CONFIG_SIRENA_LWM2M_COAP_TCP_PATH_MAX + 64U)
+
+static void coap_tcp_handle_request(struct sirena_lwm2m_rfc8323_message *message, int fd);
+static void coap_tcp_answer_too_large(int fd, const uint8_t *token, uint8_t token_length);
+static void coap_tcp_answer_payload_too_large(int fd, const uint8_t *token, uint8_t token_length);
+static void coap_tcp_refuse_oversized(int fd, const struct sirena_lwm2m_rfc8323_message *message,
+                                      int64_t deadline);
+static void coap_tcp_refuse_payload(int fd, const struct sirena_lwm2m_rfc8323_message *message,
+                                    int64_t deadline);
+static ssize_t coap_tcp_read_bytes(int fd, uint8_t *buffer, size_t length, int64_t deadline);
 static void coap_tcp_enforce_pmax(void);
 static int coap_tcp_try_reconnect(void);
 static bool coap_tcp_has_option(const struct sirena_lwm2m_rfc8323_message *message, uint16_t number);
@@ -42,48 +55,55 @@ static uint32_t reconnect_backoff_ms = COAP_TCP_RECONNECT_BACKOFF_MIN_MS;
 static int64_t next_reconnect_ms;
 static uint8_t observe_value[2];
 static uint8_t content_format_value[2];
-struct coap_tcp_reader_state {
+struct coap_tcp_stream {
+    int fd;
+    int64_t deadline;
     const uint8_t *buffered;
     size_t buffered_length;
     size_t buffered_offset;
-    int fd;
     size_t socket_remaining;
+    size_t total_length;
+    bool failed;
 };
-
-static struct coap_tcp_reader_state coap_tcp_reader;
 
 static size_t coap_tcp_payload_reader(void *context, void *buffer, size_t size)
 {
-    struct coap_tcp_reader_state *state = context;
+    struct coap_tcp_stream *stream = context;
     size_t total = 0U;
 
-    if (state == NULL || buffer == NULL) {
-        return 0U;
-    }
+    while (total < size) {
+        if (stream->buffered_offset < stream->buffered_length) {
+            size_t n = stream->buffered_length - stream->buffered_offset;
 
-    while (total < size && (state->buffered_offset < state->buffered_length ||
-                            state->socket_remaining > 0U)) {
-        if (state->buffered_offset < state->buffered_length) {
-            size_t n = state->buffered_length - state->buffered_offset;
             if (n > size - total) {
                 n = size - total;
             }
-            memcpy((uint8_t *)buffer + total, state->buffered + state->buffered_offset, n);
-            state->buffered_offset += n;
+            memcpy((uint8_t *)buffer + total, stream->buffered + stream->buffered_offset, n);
+            stream->buffered_offset += n;
             total += n;
-        } else {
+            continue;
+        }
+
+        if (stream->socket_remaining == 0U) {
+            break;
+        }
+
+        {
             size_t want = size - total;
-            if (want > state->socket_remaining) {
-                want = state->socket_remaining;
+            ssize_t got;
+
+            if (want > stream->socket_remaining) {
+                want = stream->socket_remaining;
             }
-            if (want == 0U) {
-                break;
-            }
-            ssize_t got = zsock_recv(state->fd, (uint8_t *)buffer + total, want, 0);
+
+            got = coap_tcp_read_bytes(stream->fd, (uint8_t *)buffer + total, want,
+                                      stream->deadline);
             if (got <= 0) {
+                stream->failed = true;
                 break;
             }
-            state->socket_remaining -= (size_t)got;
+
+            stream->socket_remaining -= (size_t)got;
             total += (size_t)got;
         }
     }
@@ -94,7 +114,7 @@ static size_t coap_tcp_payload_reader(void *context, void *buffer, size_t size)
 static size_t coap_tcp_effective_block_size(void)
 {
     return sirena_lwm2m_effective_block_size(CONFIG_SIRENA_LWM2M_COAP_TCP_BLOCK_SIZE,
-                                             CONFIG_SIRENA_LWM2M_PROTOCOL_PAYLOAD_MAX + 128U);
+                                             CONFIG_SIRENA_LWM2M_COAP_TCP_MAX_MESSAGE_SIZE);
 }
 
 static int security_mode_check(void)
@@ -154,9 +174,10 @@ static ssize_t send_all(int fd, const uint8_t *buffer, size_t length)
     return (ssize_t)offset;
 }
 
-static uint8_t recv_buffer[CONFIG_SIRENA_LWM2M_PROTOCOL_PAYLOAD_MAX + 128U];
+static uint8_t recv_buffer[COAP_TCP_FRAME_MAX];
 static size_t recv_used = 0U;
-static size_t recv_oversized = 0U;
+static uint8_t payload_buffer[COAP_TCP_PAYLOAD_MAX];
+static uint8_t block_buffer[CONFIG_SIRENA_LWM2M_COAP_TCP_BLOCK_SIZE];
 
 static void coap_tcp_drain(int fd, size_t remaining, int64_t deadline)
 {
@@ -190,81 +211,127 @@ static void coap_tcp_drain(int fd, size_t remaining, int64_t deadline)
     }
 }
 
+static ssize_t coap_tcp_read_bytes(int fd, uint8_t *buffer, size_t length, int64_t deadline)
+{
+    struct zsock_pollfd fds;
+    int64_t remaining = deadline - k_uptime_get();
+    int wait;
+    ssize_t got;
 
-static int recv_frame(int fd, uint8_t *out, size_t capacity, int timeout_ms)
+    if (length == 0U) {
+        return 0;
+    }
+
+    if (remaining <= 0) {
+        return -ETIMEDOUT;
+    }
+
+    wait = (int)MIN(remaining, (int64_t)1000);
+    fds.fd = fd;
+    fds.events = ZSOCK_POLLIN;
+    fds.revents = 0;
+    if (zsock_poll(&fds, 1, wait) <= 0 || (fds.revents & ZSOCK_POLLIN) == 0) {
+        return -ETIMEDOUT;
+    }
+
+    got = zsock_recv(fd, buffer, length, 0);
+    if (got == 0) {
+        return -ECONNRESET;
+    }
+    if (got < 0) {
+        return -errno;
+    }
+
+    return got;
+}
+
+static int coap_tcp_fill(int fd, int64_t deadline)
+{
+    ssize_t got = coap_tcp_read_bytes(fd, recv_buffer + recv_used,
+                                      sizeof(recv_buffer) - recv_used, deadline);
+
+    if (got <= 0) {
+        return (int)got;
+    }
+
+    recv_used += (size_t)got;
+    return 0;
+}
+
+static int coap_tcp_receive_header(int fd, int timeout_ms,
+                                   struct sirena_lwm2m_rfc8323_message *message)
 {
     int64_t deadline = k_uptime_get() + timeout_ms;
 
     while (true) {
-        size_t frame_length = 0U;
-        int rc;
+        int rc = sirena_lwm2m_rfc8323_decode_header(recv_buffer, recv_used, message);
 
-        if (recv_used > 0U) {
-            rc = sirena_lwm2m_rfc8323_frame_size(recv_buffer, recv_used, &frame_length);
-            if (rc == 0) {
-                if (frame_length > capacity) {
-                    if (frame_length > recv_used) {
-                        coap_tcp_drain(fd, frame_length - recv_used,
-                                       k_uptime_get() + timeout_ms);
-                    }
-                    recv_oversized = recv_used;
-                    recv_used = 0U;
-                    return -EMSGSIZE;
-                }
-
-                memcpy(out, recv_buffer, frame_length);
-                memmove(recv_buffer, recv_buffer + frame_length, recv_used - frame_length);
-                recv_used -= frame_length;
-                return (int)frame_length;
-            }
-            if (rc != -ENOMEM) {
-                return rc;
-            }
-            if (recv_used >= sizeof(recv_buffer)) {
-                if (frame_length > recv_used) {
-                    coap_tcp_drain(fd, frame_length - recv_used,
-                                   k_uptime_get() + timeout_ms);
-                }
-                recv_oversized = recv_used;
-                recv_used = 0U;
-                return -EMSGSIZE;
-            }
+        if (rc == 0) {
+            return 0;
+        }
+        if (rc != -ENOMEM) {
+            return rc;
+        }
+        if (recv_used >= sizeof(recv_buffer)) {
+            return -EMSGSIZE;
         }
 
-        {
-            struct zsock_pollfd fds;
-            int64_t remaining = deadline - k_uptime_get();
-            int wait;
-
-            if (remaining <= 0) {
-                return -ETIMEDOUT;
-            }
-
-            wait = (int)MIN(remaining, (int64_t)timeout_ms);
-
-            fds.fd = fd;
-            fds.events = ZSOCK_POLLIN;
-            fds.revents = 0;
-            rc = zsock_poll(&fds, 1, wait);
-            if (rc < 0) {
-                return -errno;
-            }
-            if (rc == 0 || (fds.revents & ZSOCK_POLLIN) == 0) {
-                return -ETIMEDOUT;
-            }
-            {
-                ssize_t chunk = zsock_recv(fd, recv_buffer + recv_used,
-                                           sizeof(recv_buffer) - recv_used, 0);
-
-                if (chunk == 0) {
-                    return -ECONNRESET;
-                }
-                if (chunk < 0) {
-                    return -errno;
-                }
-                recv_used += (size_t)chunk;
-            }
+        rc = coap_tcp_fill(fd, deadline);
+        if (rc != 0) {
+            return rc;
         }
+    }
+}
+
+static size_t coap_tcp_buffered_payload(const struct sirena_lwm2m_rfc8323_message *message)
+{
+    size_t buffered = recv_used > message->header_length ? recv_used - message->header_length : 0U;
+
+    if (buffered > message->payload_length) {
+        buffered = message->payload_length;
+    }
+
+    return buffered;
+}
+
+static int coap_tcp_receive_payload(int fd, struct sirena_lwm2m_rfc8323_message *message,
+                                    int64_t deadline)
+{
+    size_t buffered = coap_tcp_buffered_payload(message);
+
+    if (message->payload_length > sizeof(payload_buffer)) {
+        return -EMSGSIZE;
+    }
+
+    if (buffered > 0U) {
+        memcpy(payload_buffer, &recv_buffer[message->header_length], buffered);
+    }
+
+    while (buffered < message->payload_length) {
+        ssize_t got = coap_tcp_read_bytes(fd, payload_buffer + buffered,
+                                          message->payload_length - buffered, deadline);
+
+        if (got <= 0) {
+            return (int)got;
+        }
+
+        buffered += (size_t)got;
+    }
+
+    if (message->payload_length > 0U) {
+        message->payload = payload_buffer;
+    }
+
+    return 0;
+}
+
+static void coap_tcp_release_frame(size_t consumed)
+{
+    if (recv_used > consumed) {
+        memmove(recv_buffer, recv_buffer + consumed, recv_used - consumed);
+        recv_used -= consumed;
+    } else {
+        recv_used = 0U;
     }
 }
 
@@ -309,7 +376,7 @@ static int coap_tcp_send_capability(void)
         (uint8_t)(CONFIG_SIRENA_LWM2M_COAP_TCP_MAX_MESSAGE_SIZE >> 8),
         (uint8_t)(CONFIG_SIRENA_LWM2M_COAP_TCP_MAX_MESSAGE_SIZE & 0xFFU),
     };
-    static uint8_t buffer[CONFIG_SIRENA_LWM2M_PROTOCOL_PAYLOAD_MAX + 128U];
+    static uint8_t buffer[COAP_TCP_FRAME_MAX];
     static struct sirena_lwm2m_rfc8323_message csm;
     size_t length = 0U;
 
@@ -329,7 +396,7 @@ static int coap_tcp_send_capability(void)
 
 static int coap_tcp_send_pong(const struct sirena_lwm2m_rfc8323_message *message)
 {
-    static uint8_t buffer[CONFIG_SIRENA_LWM2M_PROTOCOL_PAYLOAD_MAX + 128U];
+    static uint8_t buffer[COAP_TCP_FRAME_MAX];
     static struct sirena_lwm2m_rfc8323_message pong;
     size_t length = 0U;
 
@@ -406,13 +473,11 @@ static int coap_tcp_request(const char *path, enum coap_method method,
                             size_t location_capacity)
 {
     static struct sirena_lwm2m_rfc8323_message request;
-    static uint8_t request_inner[CONFIG_SIRENA_LWM2M_PROTOCOL_PAYLOAD_MAX + 128U];
+    static uint8_t request_inner[COAP_TCP_FRAME_MAX];
     size_t request_length = 0U;
     char *query;
     static char path_copy[CONFIG_SIRENA_LWM2M_COAP_TCP_PATH_MAX + 1U];
-    int frame_length;
     int rc;
-    static uint8_t response_buffer[CONFIG_SIRENA_LWM2M_PROTOCOL_PAYLOAD_MAX + 128U];
     static struct sirena_lwm2m_rfc8323_message response;
     int64_t deadline;
     uint8_t request_token[4];
@@ -561,7 +626,7 @@ static int coap_tcp_request(const char *path, enum coap_method method,
     }
 
     if (payload != NULL && payload_length > 0U) {
-        if (payload_length > CONFIG_SIRENA_LWM2M_PROTOCOL_PAYLOAD_MAX + 128U) {
+        if (payload_length > COAP_TCP_FRAME_MAX) {
             return -ENOMEM;
         }
         request.payload = payload;
@@ -594,26 +659,21 @@ static int coap_tcp_request(const char *path, enum coap_method method,
             return -ETIMEDOUT;
         }
 
-        frame_length = recv_frame(client_socket, response_buffer, sizeof(response_buffer),
-                                  (int)MIN(remaining,
-                                           (int64_t)CONFIG_SIRENA_LWM2M_COAP_TCP_RESPONSE_TIMEOUT_MS));
-        if (frame_length < 0) {
-            if (frame_length == -EMSGSIZE) {
-                coap_tcp_answer_too_large(client_socket, recv_buffer, recv_oversized);
+        dec = coap_tcp_receive_header(
+            client_socket,
+            (int)MIN(remaining, (int64_t)CONFIG_SIRENA_LWM2M_COAP_TCP_RESPONSE_TIMEOUT_MS),
+            &response);
+        if (dec != 0) {
+            if (dec == -EMSGSIZE) {
+                coap_tcp_refuse_oversized(client_socket, &response, deadline);
                 continue;
             }
-            coap_tcp_enforce_pmax();
-            return frame_length;
-        }
-
-        dec = sirena_lwm2m_rfc8323_decode(response_buffer, (size_t)frame_length, &response);
-        if (dec != 0) {
             coap_tcp_enforce_pmax();
             return dec;
         }
 
-        if (coap_tcp_is_signalling(&response)) {
-            coap_tcp_handle_signalling(&response);
+        if (response.frame_length > (size_t)CONFIG_SIRENA_LWM2M_COAP_TCP_MAX_MESSAGE_SIZE) {
+            coap_tcp_refuse_oversized(client_socket, &response, deadline);
             continue;
         }
 
@@ -623,20 +683,40 @@ static int coap_tcp_request(const char *path, enum coap_method method,
             continue;
         }
 
+        dec = coap_tcp_receive_payload(client_socket, &response, deadline);
+        if (dec != 0) {
+            if (dec == -EMSGSIZE) {
+                coap_tcp_refuse_payload(client_socket, &response, deadline);
+                continue;
+            }
+            coap_tcp_enforce_pmax();
+            return dec;
+        }
+
+        if (coap_tcp_is_signalling(&response)) {
+            coap_tcp_handle_signalling(&response);
+            coap_tcp_release_frame(response.header_length +
+                                   coap_tcp_buffered_payload(&response));
+            continue;
+        }
+
         if (response.token_length != request.token_length ||
             memcmp(response.token, request_token, request.token_length) != 0) {
             if (response.code == COAP_RESPONSE_CODE_CONTENT &&
                 coap_tcp_has_option(&response, SIRENA_LWM2M_COAP_OPTION_OBSERVE)) {
                 coap_tcp_enforce_pmax();
             }
+            coap_tcp_release_frame(response.header_length +
+                                   coap_tcp_buffered_payload(&response));
             continue;
         }
 
-        break;
-    }
+        if (location != NULL && location_capacity > 0U) {
+            extract_location(&response, location, location_capacity);
+        }
 
-    if (location != NULL && location_capacity > 0U) {
-        extract_location(&response, location, location_capacity);
+        coap_tcp_release_frame(response.header_length + coap_tcp_buffered_payload(&response));
+        break;
     }
 
     return sirena_lwm2m_exchange_status(response.code);
@@ -808,7 +888,7 @@ static uint16_t coap_tcp_uint_value(const struct sirena_lwm2m_rfc8323_option *op
 
 static int coap_tcp_send_code(int fd, uint8_t code, const uint8_t *token, uint8_t token_length)
 {
-    static uint8_t buffer[CONFIG_SIRENA_LWM2M_PROTOCOL_PAYLOAD_MAX + 128U];
+    static uint8_t buffer[COAP_TCP_FRAME_MAX];
     static struct sirena_lwm2m_rfc8323_message reply;
     size_t length = 0U;
 
@@ -824,51 +904,53 @@ static int coap_tcp_send_code(int fd, uint8_t code, const uint8_t *token, uint8_
     return send_all(fd, buffer, length);
 }
 
-static void coap_tcp_answer_too_large(int fd, const uint8_t *buffer, size_t length)
+static void coap_tcp_answer_too_large(int fd, const uint8_t *token, uint8_t token_length)
 {
-    uint8_t token[SIRENA_LWM2M_RFC8323_TOKEN_MAX];
-    uint8_t token_length;
-    size_t extended = 0U;
-    size_t token_offset;
-
-    if (length >= 2U) {
-        switch ((buffer[0] >> 4) & 0x0FU) {
-        case 13U:
-            extended = 1U;
-            break;
-        case 14U:
-            extended = 2U;
-            break;
-        case 15U:
-            extended = 4U;
-            break;
-        default:
-            break;
-        }
-    }
-
-    token_offset = 1U + extended + 1U;
-    token_length = length >= 2U ? (uint8_t)(buffer[0] & 0x0FU) : 0U;
-
-    if (token_length == 0U || token_length > SIRENA_LWM2M_RFC8323_TOKEN_MAX ||
-        token_offset + token_length > length) {
-        (void)coap_tcp_send_code(fd, COAP_RESPONSE_CODE_REQUEST_TOO_LARGE, NULL, 0U);
-        return;
-    }
-
-    memcpy(token, &buffer[token_offset], token_length);
-
     printk("sirena lwm2m coap/tcp: the frame exceeds the announced maximum message size %u\n",
            (unsigned)CONFIG_SIRENA_LWM2M_COAP_TCP_MAX_MESSAGE_SIZE);
 
     (void)coap_tcp_send_code(fd, COAP_RESPONSE_CODE_REQUEST_TOO_LARGE, token, token_length);
 }
 
-static void coap_tcp_handle_request(const struct sirena_lwm2m_rfc8323_message *message, int fd)
+static void coap_tcp_answer_payload_too_large(int fd, const uint8_t *token, uint8_t token_length)
+{
+    printk("sirena lwm2m coap/tcp: the payload of the frame does not fit the receive buffer\n");
+
+    (void)coap_tcp_send_code(fd, COAP_RESPONSE_CODE_REQUEST_TOO_LARGE, token, token_length);
+}
+
+static void coap_tcp_refuse_oversized(int fd, const struct sirena_lwm2m_rfc8323_message *message,
+                                      int64_t deadline)
+{
+    size_t in_buffer;
+
+    if (message->frame_length == 0U) {
+        coap_tcp_connection_lost();
+        return;
+    }
+
+    in_buffer = recv_used > message->frame_length ? message->frame_length : recv_used;
+    coap_tcp_answer_too_large(fd, message->token, message->token_length);
+    coap_tcp_drain(fd, message->frame_length - in_buffer, deadline);
+    coap_tcp_release_frame(in_buffer);
+}
+
+static void coap_tcp_refuse_payload(int fd, const struct sirena_lwm2m_rfc8323_message *message,
+                                    int64_t deadline)
+{
+    size_t in_buffer = message->header_length + coap_tcp_buffered_payload(message);
+
+    coap_tcp_answer_payload_too_large(fd, message->token, message->token_length);
+    coap_tcp_drain(fd, message->frame_length > in_buffer ? message->frame_length - in_buffer : 0U,
+                   deadline);
+    coap_tcp_release_frame(in_buffer);
+}
+
+static void coap_tcp_handle_request(struct sirena_lwm2m_rfc8323_message *message, int fd)
 {
     struct sirena_lwm2m_endpoint_request request = {0};
     struct sirena_lwm2m_endpoint_response response = {0};
-    static uint8_t response_buffer[CONFIG_SIRENA_LWM2M_PROTOCOL_PAYLOAD_MAX + 128U];
+    static uint8_t response_buffer[COAP_TCP_FRAME_MAX];
     static struct sirena_lwm2m_rfc8323_message reply;
     uint16_t path[SIRENA_LWM2M_ENDPOINT_PATH_SEGMENTS] = { 0 };
     uint16_t accepted[CONFIG_SIRENA_LWM2M_ACCEPTED_FORMATS_MAX];
@@ -876,15 +958,30 @@ static void coap_tcp_handle_request(const struct sirena_lwm2m_rfc8323_message *m
     size_t path_count = 0U;
     size_t query_count = 0U;
     size_t length = 0U;
+    size_t buffered;
     uint16_t i;
     int rc;
+    int64_t deadline;
+    struct coap_tcp_stream stream = { 0 };
+    bool streamed = false;
 
     memset(&reply, 0, sizeof(reply));
+    deadline = k_uptime_get() + CONFIG_SIRENA_LWM2M_COAP_TCP_RESPONSE_TIMEOUT_MS;
 
     rc = coap_tcp_parse_path(message, path, ARRAY_SIZE(path), &path_count);
     if (rc != 0) {
+        rc = coap_tcp_receive_payload(fd, message, deadline);
+        if (rc == -EMSGSIZE) {
+            coap_tcp_refuse_payload(fd, message, deadline);
+            return;
+        }
+        if (rc != 0) {
+            coap_tcp_connection_lost();
+            return;
+        }
         (void)coap_tcp_send_code(fd, COAP_RESPONSE_CODE_NOT_FOUND, message->token,
                                  message->token_length);
+        coap_tcp_release_frame(message->header_length + coap_tcp_buffered_payload(message));
         return;
     }
 
@@ -897,24 +994,48 @@ static void coap_tcp_handle_request(const struct sirena_lwm2m_rfc8323_message *m
                                  ? coap_tcp_uint_option(message,
                                                        SIRENA_LWM2M_COAP_OPTION_CONTENT_FORMAT)
                                  : 0U;
+    buffered = coap_tcp_buffered_payload(message);
+
     if (IS_ENABLED(CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL) &&
-        path_count >= 3U && path[0] == SIRENA_LWM2M_FIRMWARE_UPDATE_OBJECT_ID &&
-        path[1] == 0U && path[2] == SIRENA_LWM2M_FIRMWARE_UPDATE_PACKAGE_RESOURCE) {
+        message->payload_length > 0U && path_count >= 3U &&
+        path[0] == SIRENA_LWM2M_FIRMWARE_UPDATE_OBJECT_ID && path[1] == 0U &&
+        path[2] == SIRENA_LWM2M_FIRMWARE_UPDATE_PACKAGE_RESOURCE) {
+        stream.fd = fd;
+        stream.deadline = deadline;
+        stream.buffered = &recv_buffer[message->header_length];
+        stream.buffered_length = buffered;
+        stream.buffered_offset = 0U;
+        stream.socket_remaining = message->payload_length - buffered;
+        stream.total_length = message->payload_length;
+        stream.failed = false;
+        streamed = true;
+
         request.payload = NULL;
         request.payload_length = 0U;
-        request.payload_total_length = 0U;
+        request.payload_total_length = message->payload_length;
         request.payload_reader = coap_tcp_payload_reader;
-        request.payload_reader_context = &coap_tcp_reader;
+        request.payload_reader_context = &stream;
+        request.payload_block_size = coap_tcp_effective_block_size();
+        request.payload_block_buffer = block_buffer;
     } else {
+        rc = coap_tcp_receive_payload(fd, message, deadline);
+        if (rc != 0) {
+            if (rc == -EMSGSIZE) {
+                coap_tcp_refuse_payload(fd, message, deadline);
+            } else {
+                coap_tcp_connection_lost();
+            }
+            return;
+        }
+
         request.payload = message->payload;
         request.payload_length = message->payload_length;
         request.payload_total_length = 0U;
         request.payload_reader = NULL;
         request.payload_reader_context = NULL;
+        request.payload_block_size = 0U;
+        request.payload_block_buffer = NULL;
     }
-    request.payload_block_size = coap_tcp_effective_block_size();
-    static uint8_t coap_tcp_block_buffer[CONFIG_SIRENA_LWM2M_COAP_TCP_BLOCK_SIZE];
-    request.payload_block_buffer = coap_tcp_block_buffer;
     request.observe_present = coap_tcp_has_option(message, SIRENA_LWM2M_COAP_OPTION_OBSERVE);
     request.observe_value = request.observe_present
                                ? coap_tcp_uint_option(message, SIRENA_LWM2M_COAP_OPTION_OBSERVE)
@@ -951,9 +1072,27 @@ static void coap_tcp_handle_request(const struct sirena_lwm2m_rfc8323_message *m
     request.query_count = query_count;
 
     rc = sirena_lwm2m_endpoint_execute(&request, &response);
+
+    if (streamed) {
+        size_t consumed = (stream.buffered_length - stream.buffered_offset) +
+                          (stream.total_length - stream.buffered_length - stream.socket_remaining);
+        size_t remaining = stream.total_length - consumed;
+
+        if (remaining > 0U) {
+            coap_tcp_drain(fd, remaining, deadline);
+        }
+
+        if (stream.failed) {
+            coap_tcp_release_frame(message->header_length + buffered);
+            coap_tcp_connection_lost();
+            return;
+        }
+    }
+
     if (rc != 0) {
         (void)coap_tcp_send_code(fd, COAP_RESPONSE_CODE_INTERNAL_ERROR, message->token,
                                  message->token_length);
+        coap_tcp_release_frame(message->header_length + buffered);
         return;
     }
 
@@ -993,174 +1132,15 @@ static void coap_tcp_handle_request(const struct sirena_lwm2m_rfc8323_message *m
     if (sirena_lwm2m_rfc8323_encode(&reply, response_buffer, sizeof(response_buffer), &length) == 0) {
         (void)send_all(fd, response_buffer, length);
     }
-}
 
-static int coap_tcp_fill_byte(int fd, int64_t deadline)
-{
-    struct zsock_pollfd fds;
-    int64_t remaining = deadline - k_uptime_get();
-    int wait;
-    ssize_t chunk;
-
-    if (remaining <= 0) {
-        return -ETIMEDOUT;
-    }
-
-    wait = (int)MIN(remaining, (int64_t)CONFIG_SIRENA_LWM2M_COAP_TCP_RESPONSE_TIMEOUT_MS);
-    fds.fd = fd;
-    fds.events = ZSOCK_POLLIN;
-    fds.revents = 0;
-    if (zsock_poll(&fds, 1, wait) <= 0 || (fds.revents & ZSOCK_POLLIN) == 0) {
-        return -ETIMEDOUT;
-    }
-
-    chunk = zsock_recv(fd, recv_buffer + recv_used, 1, 0);
-    if (chunk == 0) {
-        return -ECONNRESET;
-    }
-    if (chunk < 0) {
-        return -errno;
-    }
-    recv_used += (size_t)chunk;
-    return 0;
-}
-
-static int coap_tcp_header_ready(size_t *marker_offset, size_t *total_length, size_t *payload_length)
-{
-    size_t prefix;
-    uint8_t tkl;
-    uint32_t combined_n;
-    size_t combined_start;
-    size_t consumed = 0U;
-    bool found = false;
-    size_t available_combined;
-
-    if (recv_used < 1U) {
-        return -ENOMEM;
-    }
-
-    {
-        uint8_t len_field = (recv_buffer[0] >> 4) & 0x0F;
-        size_t ext = 0U;
-
-        if (len_field <= 12U) {
-            combined_n = len_field;
-            ext = 0U;
-        } else if (len_field == 13U) {
-            if (recv_used < 2U) {
-                return -ENOMEM;
-            }
-            combined_n = (uint32_t)recv_buffer[1] + 13U;
-            ext = 1U;
-        } else if (len_field == 14U) {
-            if (recv_used < 3U) {
-                return -ENOMEM;
-            }
-            combined_n = (uint32_t)((recv_buffer[1] << 8) | recv_buffer[2]) + 269U;
-            ext = 2U;
-        } else {
-            if (recv_used < 5U) {
-                return -ENOMEM;
-            }
-            combined_n = ((uint32_t)recv_buffer[1] << 24) | ((uint32_t)recv_buffer[2] << 16) |
-                         ((uint32_t)recv_buffer[3] << 8) | (uint32_t)recv_buffer[4];
-            combined_n += 65805U;
-            ext = 4U;
-        }
-        prefix = 1U + ext;
-        tkl = recv_buffer[0] & 0x0F;
-        if (tkl > SIRENA_LWM2M_RFC8323_TOKEN_MAX) {
-            return -EINVAL;
-        }
-        if (recv_used < prefix + 1U + tkl) {
-            return -ENOMEM;
-        }
-        combined_start = prefix + 1U + tkl;
-        *total_length = combined_start + combined_n;
-    }
-
-    if (recv_used < combined_start) {
-        return -ENOMEM;
-    }
-
-    available_combined = recv_used - combined_start;
-    while (consumed < available_combined && consumed < combined_n) {
-        if (recv_buffer[combined_start + consumed] == 0xFFU) {
-            found = true;
-            break;
-        }
-
-        uint8_t option_byte = recv_buffer[combined_start + consumed];
-        uint8_t delta_nibble = option_byte >> 4;
-        uint8_t length_nibble = option_byte & 0x0F;
-
-        if (delta_nibble == 15U || length_nibble == 15U) {
-            return -EINVAL;
-        }
-
-        size_t ext_delta = 0U;
-        if (delta_nibble == 13U) {
-            if (combined_start + consumed + 1U >= recv_used) {
-                return -ENOMEM;
-            }
-            ext_delta = 1U;
-        } else if (delta_nibble == 14U) {
-            if (combined_start + consumed + 2U >= recv_used) {
-                return -ENOMEM;
-            }
-            ext_delta = 2U;
-        }
-        size_t ext_length = 0U;
-        if (length_nibble == 13U) {
-            if (combined_start + consumed + 1U + ext_delta >= recv_used) {
-                return -ENOMEM;
-            }
-            ext_length = 1U;
-        } else if (length_nibble == 14U) {
-            if (combined_start + consumed + 2U + ext_delta >= recv_used) {
-                return -ENOMEM;
-            }
-            ext_length = 2U;
-        }
-
-        if (combined_start + consumed + 1U + ext_delta + ext_length > recv_used) {
-            return -ENOMEM;
-        }
-
-        size_t plen = length_nibble;
-        if (length_nibble == 13U) {
-            plen = recv_buffer[combined_start + consumed + 1U + ext_delta] + 13U;
-        } else if (length_nibble == 14U) {
-            plen = ((recv_buffer[combined_start + consumed + 1U + ext_delta] << 8) |
-                   recv_buffer[combined_start + consumed + 2U + ext_delta]) + 269U;
-        }
-
-        if (consumed + 1U + ext_delta + ext_length + plen > combined_n) {
-            return -EINVAL;
-        }
-
-        consumed += 1U + ext_delta + ext_length + plen;
-    }
-
-    if (!found) {
-        if (consumed < combined_n) {
-            return -ENOMEM;
-        }
-        *marker_offset = combined_start + (combined_n > 0U ? combined_n - 1U : 0U);
-        *payload_length = 0U;
-        return 0;
-    }
-
-    *marker_offset = combined_start + consumed;
-    *payload_length = combined_n - consumed - 1U;
-    return 0;
+    coap_tcp_release_frame(message->header_length + buffered);
 }
 
 static int coap_tcp_poll(int timeout_ms)
 {
-    static uint8_t buffer[CONFIG_SIRENA_LWM2M_PROTOCOL_PAYLOAD_MAX + 128U];
     static struct sirena_lwm2m_rfc8323_message message;
-    int frame_length;
+    int64_t deadline;
+    int rc;
 
     if (client_socket < 0) {
         int64_t now = k_uptime_get();
@@ -1184,136 +1164,52 @@ static int coap_tcp_poll(int timeout_ms)
         return 0;
     }
 
-    {
-        int64_t deadline = k_uptime_get() + timeout_ms;
-        size_t marker_offset = 0U;
-        size_t total_length = 0U;
-        size_t payload_length = 0U;
-        int rc;
+    deadline = k_uptime_get() + timeout_ms;
 
-        while (true) {
-            rc = coap_tcp_header_ready(&marker_offset, &total_length, &payload_length);
-            if (rc == 0) {
-                break;
-            }
-            if (rc == -ENOMEM) {
-                rc = coap_tcp_fill_byte(client_socket, deadline);
-                if (rc != 0) {
-                    break;
-                }
-                continue;
-            }
-            break;
-        }
-
-        if (rc != 0) {
-            if (rc == -ETIMEDOUT) {
-                coap_tcp_enforce_pmax();
-                return 0;
-            }
-            if (rc == -ECONNRESET) {
-                coap_tcp_connection_lost();
-                coap_tcp_enforce_pmax();
-                return 0;
-            }
-            coap_tcp_connection_lost();
+    rc = coap_tcp_receive_header(client_socket, timeout_ms, &message);
+    if (rc != 0) {
+        if (rc == -EMSGSIZE) {
+            coap_tcp_refuse_oversized(client_socket, &message, deadline);
             coap_tcp_enforce_pmax();
             return 0;
         }
-
-        if (total_length > (size_t)CONFIG_SIRENA_LWM2M_COAP_TCP_MAX_MESSAGE_SIZE) {
-            size_t already = recv_used;
-            recv_oversized = already;
-            recv_used = 0U;
-            coap_tcp_answer_too_large(client_socket, recv_buffer, recv_oversized);
-            coap_tcp_drain(client_socket, total_length > already ? total_length - already : 0U,
-                           deadline);
+        if (rc == -ETIMEDOUT) {
             coap_tcp_enforce_pmax();
             return 0;
         }
-
-        size_t frame_header_length = marker_offset + 1U;
-        if (frame_header_length > sizeof(buffer)) {
-            coap_tcp_drain(client_socket, total_length - recv_used, deadline);
-            recv_used = 0U;
-            coap_tcp_enforce_pmax();
-            return 0;
-        }
-
-        memcpy(buffer, recv_buffer, frame_header_length);
-        memset(buffer + frame_header_length, 0, 1U);
-
-        bool is_firmware = IS_ENABLED(CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL) &&
-            false;
-
-        if (sirena_lwm2m_rfc8323_decode(buffer, frame_header_length, &message) != 0) {
-            recv_used = 0U;
-            coap_tcp_enforce_pmax();
-            return 0;
-        }
-
-        /* detect firmware path here */
-        uint16_t tmp_path[3] = {0};
-        size_t tmp_count = 0U;
-        int prc = coap_tcp_parse_path(&message, tmp_path, 3, &tmp_count);
-        (void)prc;
-
-        is_firmware = IS_ENABLED(CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL) &&
-            tmp_count >= 3U && tmp_path[0] == SIRENA_LWM2M_FIRMWARE_UPDATE_OBJECT_ID &&
-            tmp_path[1] == 0U && tmp_path[2] == SIRENA_LWM2M_FIRMWARE_UPDATE_PACKAGE_RESOURCE;
-
-        if (!is_firmware) {
-            size_t need = total_length - recv_used;
-            if (recv_used + need > sizeof(recv_buffer)) {
-                size_t already = recv_used;
-                recv_used = 0U;
-                coap_tcp_answer_too_large(client_socket, recv_buffer, already);
-                coap_tcp_drain(client_socket, total_length - already, deadline);
-                coap_tcp_enforce_pmax();
-                return 0;
-            }
-            while (recv_used < total_length) {
-                ssize_t got = zsock_recv(client_socket, recv_buffer + recv_used,
-                                          total_length - recv_used, 0);
-                if (got <= 0) {
-                    break;
-                }
-                recv_used += (size_t)got;
-            }
-            frame_length = (int)total_length;
-            memcpy(buffer, recv_buffer, total_length);
-            recv_used = 0U;
-        } else {
-            coap_tcp_reader.buffered = recv_buffer + marker_offset + 1U;
-            coap_tcp_reader.buffered_length = recv_used > marker_offset + 1U ? recv_used - marker_offset - 1U : 0U;
-            coap_tcp_reader.buffered_offset = 0U;
-            coap_tcp_reader.fd = client_socket;
-            coap_tcp_reader.socket_remaining = payload_length > coap_tcp_reader.buffered_length
-                                                  ? payload_length - coap_tcp_reader.buffered_length
-                                                  : 0U;
-            memset(buffer, 0, sizeof(buffer));
-            frame_length = (int)frame_header_length;
-            memcpy(buffer, recv_buffer, frame_header_length);
-            recv_used = 0U;
-        }
-
-        if (sirena_lwm2m_rfc8323_decode(buffer, is_firmware ? frame_header_length : total_length, &message) != 0) {
-            coap_tcp_enforce_pmax();
-            return 0;
-        }
+        coap_tcp_connection_lost();
+        coap_tcp_enforce_pmax();
+        return 0;
     }
 
+    if (message.frame_length > (size_t)CONFIG_SIRENA_LWM2M_COAP_TCP_MAX_MESSAGE_SIZE) {
+        coap_tcp_refuse_oversized(client_socket, &message, deadline);
+        coap_tcp_enforce_pmax();
+        return 0;
+    }
 
     if (coap_tcp_is_signalling(&message)) {
         coap_tcp_handle_signalling(&message);
+        coap_tcp_release_frame(message.header_length + coap_tcp_buffered_payload(&message));
         coap_tcp_enforce_pmax();
         return 0;
     }
 
     if (coap_tcp_is_request(&message)) {
         coap_tcp_handle_request(&message, client_socket);
-    } else if (message.code == COAP_RESPONSE_CODE_CONTENT &&
-               coap_tcp_has_option(&message, SIRENA_LWM2M_COAP_OPTION_OBSERVE)) {
+    } else {
+        rc = coap_tcp_receive_payload(client_socket, &message, deadline);
+        if (rc == -EMSGSIZE) {
+            coap_tcp_refuse_payload(client_socket, &message, deadline);
+            coap_tcp_enforce_pmax();
+            return 0;
+        }
+        if (rc != 0) {
+            coap_tcp_connection_lost();
+            coap_tcp_enforce_pmax();
+            return 0;
+        }
+        coap_tcp_release_frame(message.header_length + coap_tcp_buffered_payload(&message));
         coap_tcp_enforce_pmax();
     }
 
@@ -1370,7 +1266,7 @@ static int coap_tcp_notify(uint16_t object_id, uint16_t instance_id, uint16_t re
         observer->sequence++;
 
         {
-            static uint8_t buffer[CONFIG_SIRENA_LWM2M_PROTOCOL_PAYLOAD_MAX + 128U];
+            static uint8_t buffer[COAP_TCP_FRAME_MAX];
             static struct sirena_lwm2m_rfc8323_message reply;
             size_t encoded_length = 0U;
             struct sirena_lwm2m_rfc8323_option *option;
@@ -1511,10 +1407,8 @@ const struct sirena_lwm2m_transport_ops sirena_lwm2m_coap_tcp_transport_ops = {
 
 static int csm_exchange(void)
 {
-    static uint8_t response[CONFIG_SIRENA_LWM2M_PROTOCOL_PAYLOAD_MAX + 128U];
     static struct sirena_lwm2m_rfc8323_message server;
     int64_t deadline;
-    int frame_length;
     int rc;
 
     rc = coap_tcp_send_capability();
@@ -1535,20 +1429,35 @@ static int csm_exchange(void)
             return -ETIMEDOUT;
         }
 
-        frame_length = recv_frame(client_socket, response, sizeof(response),
-                                  (int)MIN(remaining,
-                                           (int64_t)CONFIG_SIRENA_LWM2M_COAP_TCP_RESPONSE_TIMEOUT_MS));
-        if (frame_length < 0) {
-            return frame_length;
+        dec = coap_tcp_receive_header(
+            client_socket,
+            (int)MIN(remaining, (int64_t)CONFIG_SIRENA_LWM2M_COAP_TCP_RESPONSE_TIMEOUT_MS),
+            &server);
+        if (dec != 0) {
+            if (dec == -EMSGSIZE) {
+                coap_tcp_refuse_oversized(client_socket, &server, deadline);
+                continue;
+            }
+            return dec;
         }
 
-        dec = sirena_lwm2m_rfc8323_decode(response, (size_t)frame_length, &server);
+        if (server.frame_length > (size_t)CONFIG_SIRENA_LWM2M_COAP_TCP_MAX_MESSAGE_SIZE) {
+            coap_tcp_refuse_oversized(client_socket, &server, deadline);
+            continue;
+        }
+
+        dec = coap_tcp_receive_payload(client_socket, &server, deadline);
         if (dec != 0) {
+            if (dec == -EMSGSIZE) {
+                coap_tcp_refuse_payload(client_socket, &server, deadline);
+                continue;
+            }
             return dec;
         }
 
         if (server.code == SIRENA_LWM2M_RFC8323_CODE_CSM) {
             capability_answered = true;
+            coap_tcp_release_frame(server.header_length + coap_tcp_buffered_payload(&server));
             rc = coap_tcp_send_capability();
             if (rc < 0) {
                 return rc;
@@ -1558,9 +1467,11 @@ static int csm_exchange(void)
 
         if (coap_tcp_is_signalling(&server)) {
             coap_tcp_handle_signalling(&server);
+            coap_tcp_release_frame(server.header_length + coap_tcp_buffered_payload(&server));
             continue;
         }
 
+        coap_tcp_release_frame(server.header_length + coap_tcp_buffered_payload(&server));
         return -EPROTO;
     }
 }

@@ -561,7 +561,7 @@ that the server sees a transition while it runs.
 - One transfer is in flight at a time. `transfer_start` returns `-EBUSY`
   when a transfer is already in flight.
 - The size cap `CONFIG_SIRENA_LWM2M_FIRMWARE_PACKAGE_SIZE_MAX` (default
-  `256`) bounds the total number of bytes the client accepts in one transfer.
+  `4096`) bounds the total number of bytes the client accepts in one transfer.
   A transfer whose announced size or whose running total crosses this limit is
   aborted, the state returns to idle and the result is set to not enough space.
   The client answers the server with `4.13 Request Entity Too Large` when the

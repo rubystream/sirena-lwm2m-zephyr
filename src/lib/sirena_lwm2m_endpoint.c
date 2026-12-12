@@ -323,8 +323,19 @@ int sirena_lwm2m_endpoint_execute(const struct sirena_lwm2m_endpoint_request *re
             }
 
             {
+                uint8_t stack_chunk[64];
+                uint8_t *chunk = request->payload_block_buffer != NULL
+                                     ? request->payload_block_buffer
+                                     : stack_chunk;
+                size_t block_size = request->payload_block_size != 0U
+                                        ? request->payload_block_size
+                                        : sizeof(stack_chunk);
                 size_t received = 0U;
                 int rc;
+
+                if (request->payload_block_buffer == NULL && block_size > sizeof(stack_chunk)) {
+                    block_size = sizeof(stack_chunk);
+                }
 
                 rc = sirena_lwm2m_firmware_update_transfer_start(chunked_total);
                 if (rc != 0) {
@@ -339,18 +350,7 @@ int sirena_lwm2m_endpoint_execute(const struct sirena_lwm2m_endpoint_request *re
                 }
 
                 for (;;) {
-                    size_t block_size = request->payload_block_size != 0U ? request->payload_block_size : 64U;
-                    uint8_t *chunk = request->payload_block_buffer != NULL ? request->payload_block_buffer
-                                                                        : NULL;
-                    uint8_t stack_chunk[64];
-                    if (chunk == NULL) {
-                        chunk = stack_chunk;
-                        if (block_size > sizeof(stack_chunk)) {
-                            block_size = sizeof(stack_chunk);
-                        }
-                    }
-                    size_t cap = block_size;
-                    size_t got = chunked_reader(chunked_context, chunk, cap);
+                    size_t got = chunked_reader(chunked_context, chunk, block_size);
 
                     if (got == 0U) {
                         break;
