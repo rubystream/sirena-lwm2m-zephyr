@@ -49,6 +49,7 @@
     "test:conformance": "sh scripts/test-conformance.sh all",
     "test:conformance:leshan": "sh scripts/test-conformance.sh leshan",
     "test:conformance:sirena": "sh scripts/test-conformance.sh sirena",
-    "test:leshan": "sh scripts/test-conformance.sh leshan"
+    "test:leshan": "sh scripts/test-conformance.sh leshan",
+    "test:coap-tcp-stall": "timeout --foreground 600 docker compose run --rm -T -w /opt/zephyr-workspace zephyr west build -t run -b native_sim /workspace/src/tests/coap-tcp -d /workspace/build/coap-tcp-stall --extra-conf /workspace/src/tests/coap-tcp/prj-stall.conf"
   }
 }
