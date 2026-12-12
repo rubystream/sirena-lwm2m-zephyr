@@ -418,6 +418,49 @@ int sirena_lwm2m_coap_tcp_get_location_path(char *buffer, size_t *length);
 | `-ENOENT` | No Security object provisioned |
 | `-EPROTO` | Malformed or rejected RFC 8323 frame |
 
+## CoAP/TLS binding
+
+The binding speaks the same RFC 8323 framing as the plain CoAP/TCP binding
+over a TLS 1.2 socket. It reuses the frame codec, the message handling and
+the RFC 8323 message tags from `rfc8323.c`. It is off by default.
+
+```c
+int sirena_lwm2m_coap_tls_set_endpoint_name(const char *name);
+int sirena_lwm2m_coap_tls_start(void);
+int sirena_lwm2m_coap_tls_stop(void);
+int sirena_lwm2m_coap_tls_get_location_path(char *buffer, size_t *length);
+```
+
+- The binding serves the certificate security mode. It reads the client
+  certificate, the trust anchor and the private key from the Security object,
+  registers them under the secure tag of
+  `CONFIG_SIRENA_LWM2M_COAP_TLS_SEC_TAG` and verifies the certificate of the
+  server against the trust anchor. The name of the server is the address of
+  the server URI, and the certificate of the server is verified against it.
+- The binding announces its own ceiling,
+  `CONFIG_SIRENA_LWM2M_COAP_TLS_MAX_MESSAGE_SIZE` (512 bytes by default), and
+  accepts frames up to it. A larger frame is refused with
+  `4.13 Request Entity Too Large`, the frame is drained off the socket and the
+  connection stays in sync. The ceiling is a policy number, not a memory cost:
+  the binding keeps a header-and-options buffer and one chunk buffer, so
+  raising it does not raise the memory the binding holds.
+- The payload of a firmware package is never assembled in the client. The
+  binding reads the frame header and its options, then streams the payload out
+  of the socket in chunks of `CONFIG_SIRENA_LWM2M_COAP_TLS_BLOCK_SIZE` when
+  the frame carries a firmware package, and the client answers the write once,
+  with `2.04 Changed`, when the last chunk reached the application. A frame
+  whose payload is larger than the protocol payload limit, aimed at a resource
+  other than the firmware package, is refused with `4.13 Request Entity Too
+  Large` as well.
+- The bounds of a package are checked before the first chunk reaches the
+  application. A package whose announced size crosses
+  `CONFIG_SIRENA_LWM2M_FIRMWARE_PACKAGE_SIZE_MAX` is refused with
+  `4.13 Request Entity Too Large` and the application receives nothing. A
+  transfer that stalls or whose connection is cut off ends with a failure: the
+  application is told once through the fail callback, the state of the
+  Firmware Update object returns to idle and the abandoned package cannot be
+  installed later.
+
 ## CoAP/DTLS binding
 
 The binding implements the LwM2M 1.2 registration interface over CoAP over
@@ -1047,6 +1090,9 @@ npm run test:coap-tcp
 npm run test:coap-tcp-large
 npm run test:coap-tcp-stall
 npm run test:coap-tcp-nosec
+npm run test:coap-tls
+npm run test:coap-tls-large
+npm run test:coap-tls-stall
 npm run test:dtls
 npm run test:dtls-bootstrap
 npm run test:dtls-firmware

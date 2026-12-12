@@ -91,6 +91,9 @@ A successful run prints `sirena zephyr smoke ok`.
 | Build and run the CoAP/TCP transport tests without the noSec gate | `npm run test:coap-tcp-nosec` |
 | Build and run the CoAP/TCP transport tests with a firmware package and a raised announced maximum | `npm run test:coap-tcp-large` |
 | Build and run the CoAP/TCP transport tests with a short response timeout | `npm run test:coap-tcp-stall` |
+| Build and run the CoAP/TLS transport tests | `npm run test:coap-tls` |
+| Build and run the CoAP/TLS transport tests with a firmware package | `npm run test:coap-tls-large` |
+| Build and run the CoAP/TLS transport tests with a short response timeout | `npm run test:coap-tls-stall` |
 | Build and run CoAP transport tests with a larger CoAP option length | `npm run test:coap-override` |
 | Build and run DTLS transport tests | `npm run test:dtls` |
 | Build and run DTLS transport tests with firmware update | `npm run test:dtls-firmware` |
