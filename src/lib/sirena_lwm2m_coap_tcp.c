@@ -27,7 +27,7 @@
           ? CONFIG_SIRENA_LWM2M_REGISTRATION_PAYLOAD_MAX                         \
           : COAP_TCP_PAYLOAD_MAX) +                                               \
      CONFIG_SIRENA_LWM2M_COAP_TCP_PATH_MAX + 64U)
-#define COAP_TCP_RECV_MAX (512U)
+#define COAP_TCP_RECV_BUFFER_MAX (512U)
 #if IS_ENABLED(CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL)
 #define COAP_TCP_CHUNK_MAX                                                        \
     (CONFIG_SIRENA_LWM2M_COAP_TCP_BLOCK_SIZE > COAP_TCP_PAYLOAD_MAX              \
@@ -185,7 +185,7 @@ static ssize_t send_all(int fd, const uint8_t *buffer, size_t length)
     return (ssize_t)offset;
 }
 
-static uint8_t recv_buffer[COAP_TCP_RECV_MAX];
+static uint8_t recv_buffer[COAP_TCP_RECV_BUFFER_MAX];
 static size_t recv_used = 0U;
 static uint8_t chunk_buffer[COAP_TCP_CHUNK_MAX];
 static size_t payload_received = 0U;
@@ -353,6 +353,7 @@ static void coap_tcp_release_frame(size_t consumed)
         recv_used -= consumed;
     } else {
         recv_used = 0U;
+        payload_received = 0U;
     }
 }
 
@@ -455,6 +456,7 @@ static void coap_tcp_connection_lost(void)
     }
 
     recv_used = 0U;
+    payload_received = 0U;
     capability_answered = false;
     if (registered_locally) {
         want_registration = true;
@@ -1611,6 +1613,7 @@ int sirena_lwm2m_coap_tcp_start_engine(void)
     }
 
     recv_used = 0U;
+    payload_received = 0U;
 
     {
         struct timeval receive_timeout = {
@@ -1694,6 +1697,7 @@ int sirena_lwm2m_coap_tcp_stop_engine(void)
     }
 
     recv_used = 0U;
+    payload_received = 0U;
     sirena_lwm2m_endpoint_observers_reset();
     capability_answered = false;
     location_path[0] = '\0';
