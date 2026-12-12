@@ -7,6 +7,9 @@
 #include <sirena/lwm2m/objects.h>
 #include <sirena/lwm2m/protocol.h>
 #include <sirena/lwm2m/transport.h>
+#if IS_ENABLED(CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL)
+#include <sirena/lwm2m/firmware_update.h>
+#endif
 #include <zephyr/kernel.h>
 #include <zephyr/net/socket.h>
 #include <zephyr/posix/fcntl.h>
@@ -458,6 +461,9 @@ static void coap_tcp_connection_lost(void)
     recv_used = 0U;
     payload_received = 0U;
     capability_answered = false;
+#if IS_ENABLED(CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL)
+    (void)sirena_lwm2m_firmware_update_abort_transfer();
+#endif
     if (registered_locally) {
         want_registration = true;
         registered_locally = false;
@@ -1704,6 +1710,9 @@ int sirena_lwm2m_coap_tcp_stop_engine(void)
     capability_answered = false;
     location_path[0] = '\0';
     transport_started = false;
+#if IS_ENABLED(CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL)
+    (void)sirena_lwm2m_firmware_update_abort_transfer();
+#endif
     return 0;
 }
 
