@@ -4,7 +4,6 @@
 #include "sirena_lwm2m_rfc8323.h"
 #include <sirena/lwm2m/coap_tcp.h>
 #include <sirena/lwm2m/engine.h>
-#include <sirena/lwm2m/firmware_update.h>
 #include <sirena/lwm2m/objects.h>
 #include <sirena/lwm2m/protocol.h>
 #include <sirena/lwm2m/transport.h>
@@ -42,38 +41,6 @@ static uint32_t reconnect_backoff_ms = COAP_TCP_RECONNECT_BACKOFF_MIN_MS;
 static int64_t next_reconnect_ms;
 static uint8_t observe_value[2];
 static uint8_t content_format_value[2];
-static const uint8_t *coap_tcp_reader_source;
-static size_t coap_tcp_reader_total;
-static size_t coap_tcp_reader_offset;
-static size_t coap_tcp_payload_reader(void *context, void *buffer, size_t size)
-{
-    (void)context;
-    if (coap_tcp_reader_source == NULL || coap_tcp_reader_offset >= coap_tcp_reader_total) {
-        return 0U;
-    }
-    {
-        size_t remaining = coap_tcp_reader_total - coap_tcp_reader_offset;
-        size_t n = size < remaining ? size : remaining;
-        memcpy(buffer, coap_tcp_reader_source + coap_tcp_reader_offset, n);
-        coap_tcp_reader_offset += n;
-        return n;
-    }
-}
-static size_t coap_tcp_effective_block_size(void)
-{
-    size_t configured = (size_t)CONFIG_SIRENA_LWM2M_COAP_TCP_BLOCK_SIZE;
-    size_t rounded = 16U;
-    if (configured < 16U) {
-        configured = 16U;
-    }
-    while (rounded * 2U <= configured && rounded < 1024U) {
-        rounded *= 2U;
-    }
-    while (rounded > ((size_t)CONFIG_SIRENA_LWM2M_COAP_TCP_MAX_MESSAGE_SIZE / 2U) && rounded > 16U) {
-        rounded /= 2U;
-    }
-    return rounded;
-}
 
 static int security_mode_check(void)
 {
@@ -875,25 +842,8 @@ static void coap_tcp_handle_request(const struct sirena_lwm2m_rfc8323_message *m
                                  ? coap_tcp_uint_option(message,
                                                        SIRENA_LWM2M_COAP_OPTION_CONTENT_FORMAT)
                                  : 0U;
-    if (message->payload != NULL && message->payload_length > 0U &&
-        path_count >= 3U && path[0] == SIRENA_LWM2M_FIRMWARE_UPDATE_OBJECT_ID &&
-        path[1] == 0U && path[2] == SIRENA_LWM2M_FIRMWARE_UPDATE_PACKAGE_RESOURCE) {
-        coap_tcp_reader_source = message->payload;
-        coap_tcp_reader_total = message->payload_length;
-        coap_tcp_reader_offset = 0U;
-        request.payload = NULL;
-        request.payload_length = 0U;
-        request.payload_total_length = message->payload_length;
-        request.payload_reader = coap_tcp_payload_reader;
-        request.payload_reader_context = NULL;
-    } else {
-        request.payload = message->payload;
-        request.payload_length = message->payload_length;
-        request.payload_total_length = 0U;
-        request.payload_reader = NULL;
-        request.payload_reader_context = NULL;
-    }
-    request.payload_block_size = coap_tcp_effective_block_size();
+    request.payload = message->payload;
+    request.payload_length = message->payload_length;
     request.observe_present = coap_tcp_has_option(message, SIRENA_LWM2M_COAP_OPTION_OBSERVE);
     request.observe_value = request.observe_present
                                ? coap_tcp_uint_option(message, SIRENA_LWM2M_COAP_OPTION_OBSERVE)
