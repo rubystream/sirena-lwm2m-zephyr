@@ -372,7 +372,8 @@ config SIRENA_LWM2M_COAP_TCP_MAX_MESSAGE_SIZE
 	help
 	  The maximum size of a CoAP message the TCP binding accepts. The
 	  binding announces it in its capability message, and its frame
-	  buffers are sized from it.
+	  buffers are sized from a small header-and-options block. The announced
+	  maximum stays the largest frame the binding accepts.
 
 config SIRENA_LWM2M_COAP_TCP_BLOCK_SIZE
 	int "CoAP block size in bytes for firmware package reception over CoAP/TCP"

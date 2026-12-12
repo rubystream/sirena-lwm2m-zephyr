@@ -323,7 +323,6 @@ int sirena_lwm2m_endpoint_execute(const struct sirena_lwm2m_endpoint_request *re
             }
 
             {
-                uint8_t chunk[1024];
                 size_t received = 0U;
                 int rc;
 
@@ -341,7 +340,16 @@ int sirena_lwm2m_endpoint_execute(const struct sirena_lwm2m_endpoint_request *re
 
                 for (;;) {
                     size_t block_size = request->payload_block_size != 0U ? request->payload_block_size : 64U;
-                    size_t cap = block_size < sizeof(chunk) ? block_size : sizeof(chunk);
+                    uint8_t *chunk = request->payload_block_buffer != NULL ? request->payload_block_buffer
+                                                                        : NULL;
+                    uint8_t stack_chunk[64];
+                    if (chunk == NULL) {
+                        chunk = stack_chunk;
+                        if (block_size > sizeof(stack_chunk)) {
+                            block_size = sizeof(stack_chunk);
+                        }
+                    }
+                    size_t cap = block_size;
                     size_t got = chunked_reader(chunked_context, chunk, cap);
 
                     if (got == 0U) {
@@ -553,4 +561,23 @@ struct sirena_lwm2m_endpoint_observer *sirena_lwm2m_endpoint_observer_at(size_t 
 void sirena_lwm2m_endpoint_observers_reset(void)
 {
     memset(observers, 0, sizeof(observers));
+}
+
+size_t sirena_lwm2m_effective_block_size(size_t configured, size_t ceiling)
+{
+    size_t rounded = 16U;
+
+    if (configured < 16U) {
+        configured = 16U;
+    }
+
+    while (rounded * 2U <= configured) {
+        rounded *= 2U;
+    }
+
+    while (ceiling > 0U && rounded > ceiling / 2U && rounded > 16U) {
+        rounded /= 2U;
+    }
+
+    return rounded;
 }

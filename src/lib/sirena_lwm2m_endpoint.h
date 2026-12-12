@@ -8,6 +8,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+size_t sirena_lwm2m_effective_block_size(size_t configured, size_t ceiling);
+
 #define SIRENA_LWM2M_ENDPOINT_PATH_SEGMENTS 3
 #define SIRENA_LWM2M_ENDPOINT_QUERY_MAX 16
 #define SIRENA_LWM2M_ENDPOINT_TOKEN_MAX 8
@@ -29,6 +31,7 @@ struct sirena_lwm2m_endpoint_request {
     size_t (*payload_reader)(void *context, void *buffer, size_t size);
     void *payload_reader_context;
     size_t payload_block_size;
+    uint8_t *payload_block_buffer;
     const uint16_t *accepted;
     size_t accepted_count;
     bool accepted_error;

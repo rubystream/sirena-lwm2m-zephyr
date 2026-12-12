@@ -639,11 +639,11 @@ the announced LwM2M version come from Kconfig:
 | `CONFIG_SIRENA_LWM2M_SERVER_STRING_MAX` | Server-side strings such as the binding | 32 |
 | `CONFIG_SIRENA_LWM2M_DEVICE_STRING_MAX` | Device metadata strings | 32 |
 | `CONFIG_SIRENA_LWM2M_LWM2M_VERSION` | The LwM2M version the client announces in the registration | 1.2 |
-| `CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL` | Enables the Firmware Update object (5) and its registration. It depends on `CONFIG_SIRENA_LWM2M_TRANSPORT_COAP` or `CONFIG_SIRENA_LWM2M_TRANSPORT_DTLS`. | `n` |
+| `CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL` | Enables the Firmware Update object (5) and its registration. It depends on `CONFIG_SIRENA_LWM2M_TRANSPORT_COAP`, `CONFIG_SIRENA_LWM2M_TRANSPORT_DTLS` or `CONFIG_SIRENA_LWM2M_TRANSPORT_COAP_TCP`. | `n` |
 | `CONFIG_SIRENA_LWM2M_FIRMWARE_PACKAGE_URI_MAX` | Buffer that holds the stored package URI | 32 |
 | `CONFIG_SIRENA_LWM2M_FIRMWARE_PACKAGE_NAME_MAX` | Buffer that holds the package name the application supplies | 32 |
 | `CONFIG_SIRENA_LWM2M_FIRMWARE_PACKAGE_VERSION_MAX` | Buffer that holds the package version the application supplies | 32 |
-| `CONFIG_SIRENA_LWM2M_FIRMWARE_PACKAGE_SIZE_MAX` | Total bytes accepted in one firmware package transfer | 256 |
+| `CONFIG_SIRENA_LWM2M_FIRMWARE_PACKAGE_SIZE_MAX` | Total bytes accepted in one firmware package transfer | 4096 |
 | `CONFIG_SIRENA_LWM2M_COAP_BLOCK_SIZE` | CoAP block size in bytes for firmware package reception | 64 |
 
 `CONFIG_SIRENA_LWM2M_MAX_RESOURCES_PER_INSTANCE` defaults to 16 and rises to 25

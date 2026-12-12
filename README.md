@@ -162,7 +162,7 @@ off by default: it is enabled with
 their configuration.
 
 The client carries the optional Firmware Update object (5). It is enabled with
-`CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL` on a CoAP or DTLS
+`CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL` on a CoAP, DTLS or CoAP/TCP
 transport, and it is push only: the server writes the package and the
 application owns the storage, the validation, the installation and the
 restart. See [Built-in LwM2M Objects](docs/objects.md) for the object, the
