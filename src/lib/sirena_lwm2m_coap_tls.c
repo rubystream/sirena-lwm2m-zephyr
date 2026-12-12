@@ -13,7 +13,6 @@
 #endif
 #include <zephyr/kernel.h>
 #include <zephyr/net/socket.h>
-#include <zephyr/posix/fcntl.h>
 #include <zephyr/net/net_ip.h>
 #include <zephyr/net/tls_credentials.h>
 #include <errno.h>
@@ -1661,9 +1660,15 @@ int sirena_lwm2m_coap_tls_start_engine(void)
         const struct net_sockaddr_in *address = (const struct net_sockaddr_in *)server;
         char hostname[NET_IPV4_ADDR_SIZE];
 
-        (void)net_addr_ntop(NET_AF_INET, &address->sin_addr, hostname, sizeof(hostname));
-        (void)zsock_setsockopt(client_socket, ZSOCK_SOL_TLS, ZSOCK_TLS_HOSTNAME, hostname,
+        if (net_addr_ntop(NET_AF_INET, &address->sin_addr, hostname, sizeof(hostname)) == NULL) {
+            return -EINVAL;
+        }
+
+        rc = zsock_setsockopt(client_socket, ZSOCK_SOL_TLS, ZSOCK_TLS_HOSTNAME, hostname,
                               strlen(hostname) + 1U);
+        if (rc != 0) {
+            return -errno;
+        }
     }
     rc = zsock_connect(client_socket, server, sizeof(struct net_sockaddr_in));
     if (rc != 0) {
@@ -1683,6 +1688,9 @@ int sirena_lwm2m_coap_tls_start_engine(void)
 
     sirena_lwm2m_endpoint_observers_reset();
     transport_started = true;
+    reconnect_backoff_ms = COAP_TLS_RECONNECT_BACKOFF_MIN_MS;
+    reconnect_scheduled = false;
+    next_reconnect_ms = 0;
     return 0;
 }
 

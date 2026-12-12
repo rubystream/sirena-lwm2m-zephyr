@@ -993,8 +993,8 @@ static void peer_handle(const struct sirena_lwm2m_rfc8323_message *message, int 
             answer = &peer.answers[0];
         }
 
-            answer->seen = true;
-            answer->code = message->code;
+        answer->seen = true;
+        answer->code = message->code;
         if (token_length == 2U && token[0] == PEER_LARGE_PAYLOAD_TOKEN_0 &&
             token[1] == PEER_LARGE_PAYLOAD_TOKEN_1) {
             peer.large_payload_answered = true;
@@ -1353,7 +1353,6 @@ static void peer_before(void *fixture)
     if (peer_start_rc != 0) {
         printk("sirena lwm2m coap/tls: the peer could not start the binding: %d\n", peer_start_rc);
     }
-    printk("peer start rc %d\n", peer_start_rc);
 }
 
 static void peer_after(void *fixture)
