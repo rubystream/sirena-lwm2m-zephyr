@@ -389,9 +389,10 @@ same number. Nothing is hard-wired to an instance number.
 The Firmware Update object (OMNA id 5) is opt-in. It is compiled and
 registered only when `CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL` is
 enabled, which requires a CoAP-style transport
-(`CONFIG_SIRENA_LWM2M_TRANSPORT_COAP` or
-`CONFIG_SIRENA_LWM2M_TRANSPORT_DTLS`). The object belongs to the CoAP and
-DTLS bindings: the MQTT registration payload never advertises it. The public
+(`CONFIG_SIRENA_LWM2M_TRANSPORT_COAP`,
+`CONFIG_SIRENA_LWM2M_TRANSPORT_DTLS` or
+`CONFIG_SIRENA_LWM2M_TRANSPORT_COAP_TCP`). The object belongs to the CoAP,
+DTLS and CoAP/TCP bindings: the MQTT registration payload never advertises it. The public
 header is
 `src/include/sirena/lwm2m/firmware_update.h` and the implementation is
 `src/lib/sirena_lwm2m_firmware_update.c`.
@@ -582,7 +583,8 @@ that the server sees a transition while it runs.
 - A package that fits into one message needs no block: the server writes it
   in a single request. Such a write is bounded by the CoAP message buffer,
   `CONFIG_SIRENA_LWM2M_COAP_MESSAGE_MAX`, so with the default size cap of
-  `256` the cap is already reachable in a single message.
+  `4096` the cap is reachable in a single message only in a build that raises
+  the message buffer.
 - The block-wise reception lives in the CoAP endpoint,
   `src/lib/sirena_lwm2m_coap_endpoint.c`. The protocol core stays transport
   neutral and knows nothing of blocks. See
@@ -592,9 +594,9 @@ that the server sees a transition while it runs.
 
 - No pull mode and no HTTP fetcher. The Package URI is stored and read back
   only.
-- No firmware over MQTT. The Firmware Update object belongs to the CoAP and
-  DTLS bindings and the MQTT registration payload never advertises it. The
-  MQTT binding has no block-wise transfer of large payloads at all.
+- No firmware over MQTT. The Firmware Update object belongs to the CoAP, DTLS
+  and CoAP/TCP bindings and the MQTT registration payload never advertises it.
+  The MQTT binding has no block-wise transfer of large payloads at all.
 - No flash access in the module, no image storage and no reboot. The
   application owns the bytes, the storage, the validation, the installation and
   the restart.

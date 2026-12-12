@@ -9,6 +9,7 @@
 #if IS_ENABLED(CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL)
 #include <sirena/lwm2m/firmware_update.h>
 #endif
+#include "../../../lib/sirena_lwm2m_endpoint.h"
 #include "../../../lib/sirena_lwm2m_rfc8323.h"
 #include <errno.h>
 #include <stdio.h>
@@ -1227,6 +1228,7 @@ ZTEST(sirena_lwm2m_coap_tcp_peer, test_reconnects_after_a_closed_connection)
 static volatile size_t firmware_begin_size;
 static volatile size_t firmware_chunk_total;
 static volatile size_t firmware_chunk_calls;
+static volatile size_t firmware_chunk_max;
 static volatile bool firmware_complete_seen;
 static volatile bool firmware_failed;
 static uint8_t firmware_bytes[PEER_PACKAGE_SIZE];
@@ -1244,6 +1246,9 @@ static void firmware_chunk_cb(const void *data, size_t length, void *user_data)
 
     firmware_chunk_total += length;
     firmware_chunk_calls++;
+    if (length > firmware_chunk_max) {
+        firmware_chunk_max = length;
+    }
 }
 
 static void firmware_complete_cb(void *user_data)
@@ -1259,12 +1264,16 @@ static void firmware_fail_cb(enum sirena_lwm2m_firmware_update_result result, vo
 ZTEST(sirena_lwm2m_coap_tcp_peer, test_receives_a_package_larger_than_one_frame)
 {
     struct sirena_lwm2m_firmware_update_callbacks callbacks;
+    size_t block_size;
     size_t i;
     int rc;
 
     if (peer_start_rc != 0) {
         ztest_test_skip();
     }
+
+    block_size = sirena_lwm2m_effective_block_size(CONFIG_SIRENA_LWM2M_COAP_TCP_BLOCK_SIZE,
+                                                   CONFIG_SIRENA_LWM2M_COAP_TCP_MAX_MESSAGE_SIZE);
 
     memset(&callbacks, 0, sizeof(callbacks));
     callbacks.begin = firmware_begin_cb;
@@ -1282,6 +1291,7 @@ ZTEST(sirena_lwm2m_coap_tcp_peer, test_receives_a_package_larger_than_one_frame)
     firmware_begin_size = 0U;
     firmware_chunk_total = 0U;
     firmware_chunk_calls = 0U;
+    firmware_chunk_max = 0U;
     firmware_complete_seen = false;
     firmware_failed = false;
     memset(firmware_bytes, 0, sizeof(firmware_bytes));
@@ -1301,6 +1311,10 @@ ZTEST(sirena_lwm2m_coap_tcp_peer, test_receives_a_package_larger_than_one_frame)
     zassert_equal(memcmp(firmware_bytes, peer_package, PEER_PACKAGE_SIZE), 0,
                   "the application received other bytes than the server wrote");
     zassert_true(firmware_chunk_calls > 1U, "the package arrived in a single chunk");
+    zassert_equal(firmware_chunk_max, block_size,
+                  "a chunk was larger than the effective block size");
+    zassert_equal(firmware_chunk_calls, PEER_PACKAGE_SIZE / block_size,
+                  "the package did not arrive in one chunk per block");
 
     zassert_true(peer_wait_for(&peer.post_package_answered, PEER_TIMEOUT_MS),
                  "the client stopped answering after the transfer");

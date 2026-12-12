@@ -57,12 +57,10 @@ static uint8_t observe_value[2];
 static uint8_t content_format_value[2];
 struct coap_tcp_stream {
     int fd;
-    int64_t deadline;
     const uint8_t *buffered;
     size_t buffered_length;
     size_t buffered_offset;
     size_t socket_remaining;
-    size_t total_length;
     bool failed;
 };
 
@@ -97,7 +95,8 @@ static size_t coap_tcp_payload_reader(void *context, void *buffer, size_t size)
             }
 
             got = coap_tcp_read_bytes(stream->fd, (uint8_t *)buffer + total, want,
-                                      stream->deadline);
+                                      k_uptime_get() +
+                                          CONFIG_SIRENA_LWM2M_COAP_TCP_RESPONSE_TIMEOUT_MS);
             if (got <= 0) {
                 stream->failed = true;
                 break;
@@ -1001,12 +1000,10 @@ static void coap_tcp_handle_request(struct sirena_lwm2m_rfc8323_message *message
         path[0] == SIRENA_LWM2M_FIRMWARE_UPDATE_OBJECT_ID && path[1] == 0U &&
         path[2] == SIRENA_LWM2M_FIRMWARE_UPDATE_PACKAGE_RESOURCE) {
         stream.fd = fd;
-        stream.deadline = deadline;
         stream.buffered = &recv_buffer[message->header_length];
         stream.buffered_length = buffered;
         stream.buffered_offset = 0U;
         stream.socket_remaining = message->payload_length - buffered;
-        stream.total_length = message->payload_length;
         stream.failed = false;
         streamed = true;
 
@@ -1074,12 +1071,8 @@ static void coap_tcp_handle_request(struct sirena_lwm2m_rfc8323_message *message
     rc = sirena_lwm2m_endpoint_execute(&request, &response);
 
     if (streamed) {
-        size_t consumed = (stream.buffered_length - stream.buffered_offset) +
-                          (stream.total_length - stream.buffered_length - stream.socket_remaining);
-        size_t remaining = stream.total_length - consumed;
-
-        if (remaining > 0U) {
-            coap_tcp_drain(fd, remaining, deadline);
+        if (stream.socket_remaining > 0U) {
+            coap_tcp_drain(fd, stream.socket_remaining, deadline);
         }
 
         if (stream.failed) {
@@ -1189,8 +1182,13 @@ static int coap_tcp_poll(int timeout_ms)
     }
 
     if (coap_tcp_is_signalling(&message)) {
+        size_t buffered = coap_tcp_buffered_payload(&message);
+
+        if (message.payload_length > buffered) {
+            coap_tcp_drain(client_socket, message.payload_length - buffered, deadline);
+        }
         coap_tcp_handle_signalling(&message);
-        coap_tcp_release_frame(message.header_length + coap_tcp_buffered_payload(&message));
+        coap_tcp_release_frame(message.header_length + buffered);
         coap_tcp_enforce_pmax();
         return 0;
     }

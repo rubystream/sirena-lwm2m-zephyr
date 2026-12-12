@@ -393,7 +393,9 @@ int sirena_lwm2m_coap_tcp_get_location_path(char *buffer, size_t *length);
   `2.04 Changed`, when the last chunk reached the application. A frame larger
   than `CONFIG_SIRENA_LWM2M_COAP_TCP_MAX_MESSAGE_SIZE` is refused with
   `4.13 Request Entity Too Large`, the frame is drained off the socket and the
-  connection stays in sync.
+  connection stays in sync. A frame whose payload is larger than the protocol
+  payload limit is refused with `4.13 Request Entity Too Large` as well,
+  unless it carries a firmware package.
 
 ### Error codes
 
@@ -1030,6 +1032,7 @@ are documented in [Protocol Core](protocol.md).
 npm run test:coap
 npm run test:coap-override
 npm run test:coap-tcp
+npm run test:coap-tcp-large
 npm run test:coap-tcp-nosec
 npm run test:dtls
 npm run test:dtls-bootstrap
