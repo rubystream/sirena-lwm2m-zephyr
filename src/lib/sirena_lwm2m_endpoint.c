@@ -35,6 +35,20 @@ int sirena_lwm2m_endpoint_path_segment(const char *segment, size_t length, uint1
     return 0;
 }
 
+bool sirena_lwm2m_endpoint_is_firmware_package(const struct sirena_lwm2m_endpoint_request *request)
+{
+#if IS_ENABLED(CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL)
+    if (request->path_count >= 3U &&
+        request->path[0] == SIRENA_LWM2M_FIRMWARE_UPDATE_OBJECT_ID &&
+        request->path[1] == 0U &&
+        request->path[2] == SIRENA_LWM2M_FIRMWARE_UPDATE_PACKAGE_RESOURCE) {
+        return true;
+    }
+#endif
+
+    return false;
+}
+
 uint8_t sirena_lwm2m_endpoint_status_code(enum sirena_lwm2m_status status)
 {
     switch (status) {
@@ -294,16 +308,7 @@ int sirena_lwm2m_endpoint_execute(const struct sirena_lwm2m_endpoint_request *re
                 response->code = COAP_RESPONSE_CODE_BAD_REQUEST;
                 return 0;
             }
-            bool is_firmware_target = false;
-
-#if IS_ENABLED(CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL)
-            if (request->path_count >= 3U &&
-                request->path[0] == SIRENA_LWM2M_FIRMWARE_UPDATE_OBJECT_ID &&
-                request->path[1] == 0U &&
-                request->path[2] == SIRENA_LWM2M_FIRMWARE_UPDATE_PACKAGE_RESOURCE) {
-                is_firmware_target = true;
-            }
-#endif
+            bool is_firmware_target = sirena_lwm2m_endpoint_is_firmware_package(request);
 
             if (!is_firmware_target) {
                 static const char reason[] = "no streaming consumer";
@@ -323,9 +328,19 @@ int sirena_lwm2m_endpoint_execute(const struct sirena_lwm2m_endpoint_request *re
             }
 
             {
-                uint8_t chunk[64];
+                uint8_t stack_chunk[64];
+                uint8_t *chunk = request->payload_block_buffer != NULL
+                                     ? request->payload_block_buffer
+                                     : stack_chunk;
+                size_t block_size = request->payload_block_size != 0U
+                                        ? request->payload_block_size
+                                        : sizeof(stack_chunk);
                 size_t received = 0U;
                 int rc;
+
+                if (request->payload_block_buffer == NULL && block_size > sizeof(stack_chunk)) {
+                    block_size = sizeof(stack_chunk);
+                }
 
                 rc = sirena_lwm2m_firmware_update_transfer_start(chunked_total);
                 if (rc != 0) {
@@ -340,7 +355,7 @@ int sirena_lwm2m_endpoint_execute(const struct sirena_lwm2m_endpoint_request *re
                 }
 
                 for (;;) {
-                    size_t got = chunked_reader(chunked_context, chunk, sizeof(chunk));
+                    size_t got = chunked_reader(chunked_context, chunk, block_size);
 
                     if (got == 0U) {
                         break;
@@ -551,4 +566,23 @@ struct sirena_lwm2m_endpoint_observer *sirena_lwm2m_endpoint_observer_at(size_t 
 void sirena_lwm2m_endpoint_observers_reset(void)
 {
     memset(observers, 0, sizeof(observers));
+}
+
+size_t sirena_lwm2m_effective_block_size(size_t configured, size_t ceiling)
+{
+    size_t rounded = 16U;
+
+    if (configured < 16U) {
+        configured = 16U;
+    }
+
+    while (rounded * 2U <= configured) {
+        rounded *= 2U;
+    }
+
+    while (ceiling > 0U && rounded > ceiling / 2U && rounded > 16U) {
+        rounded /= 2U;
+    }
+
+    return rounded;
 }

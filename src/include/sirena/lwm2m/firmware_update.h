@@ -19,9 +19,10 @@
 /**
  * Kconfig symbol: SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL
  *
- * Default n, depends on SIRENA_LWM2M_TRANSPORT_COAP || SIRENA_LWM2M_TRANSPORT_DTLS.
+ * Default n, depends on SIRENA_LWM2M_TRANSPORT_COAP || SIRENA_LWM2M_TRANSPORT_DTLS ||
+ * SIRENA_LWM2M_TRANSPORT_COAP_TCP.
  * The module is compiled and the object is registered only when it is enabled.
- * The object belongs to the CoAP and DTLS bindings; the MQTT registration
+ * The object belongs to the CoAP, DTLS and CoAP/TCP bindings; the MQTT registration
  * payload never advertises it.
  */
 
@@ -175,7 +176,7 @@ int sirena_lwm2m_firmware_update_reset(void);
  * A single-message write of resource 0 is start -> block (more = false)
  * -> end.
  *
- * Size cap: CONFIG_SIRENA_LWM2M_FIRMWARE_PACKAGE_SIZE_MAX (default 256).
+ * Size cap: CONFIG_SIRENA_LWM2M_FIRMWARE_PACKAGE_SIZE_MAX (default 4096).
  */
 int sirena_lwm2m_firmware_update_transfer_start(size_t total_size);
 int sirena_lwm2m_firmware_update_transfer_block(const void *data, size_t length);

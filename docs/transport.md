@@ -386,6 +386,20 @@ int sirena_lwm2m_coap_tcp_get_location_path(char *buffer, size_t *length);
   platform sees the device without a reboot.
 - The plain TCP binding serves only the NoSec security mode. Use the CoAP/TLS
   binding (`coaps+tcp://`) for a secure transport.
+- The payload of a firmware package is never assembled in the client. The
+  binding reads the frame header and its options, then streams the payload out
+  of the socket in chunks of `CONFIG_SIRENA_LWM2M_COAP_TCP_BLOCK_SIZE` when the
+  frame carries a firmware package. The client answers the write of the package once, with
+  `2.04 Changed`, when the last chunk reached the application. A frame larger
+  than `CONFIG_SIRENA_LWM2M_COAP_TCP_MAX_MESSAGE_SIZE` is refused with
+  `4.13 Request Entity Too Large`, the frame is drained off the socket and the
+  connection stays in sync. The binding holds the header, the options and the
+  payload of a frame in its header-and-options buffer and in its chunk
+  buffer, so a frame whose options do not fit the first buffer, or whose
+  payload is larger than the protocol payload limit, is refused with
+  `4.13 Request Entity Too Large` as well, unless it carries a firmware
+  package. The binding always consumes the frame it received: the refusal
+  answers the request, not the frame, so the connection stays in sync.
 
 ### Error codes
 
@@ -528,7 +542,7 @@ A failed handshake sends no request: the server never sees the registration.
 ## Firmware packages and block-wise reception
 
 When `CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL` is enabled, the
-Firmware Update object belongs to the CoAP and DTLS bindings: the MQTT
+Firmware Update object belongs to the CoAP, DTLS and CoAP/TCP bindings: the MQTT
 registration payload never advertises it.
 
 The block-wise reception of a firmware package lives in the CoAP endpoint,
@@ -937,7 +951,8 @@ the attempts are exhausted, the call reports the error of the last attempt.
 | `CONFIG_SIRENA_LWM2M_TRANSPORT_COAP` | Enables the CoAP/UDP binding. It depends on `CONFIG_COAP` and `CONFIG_COAP_CLIENT` and selects `CONFIG_COAP_EXTENDED_OPTIONS_LEN`. | `y` |
 | `CONFIG_SIRENA_LWM2M_TRANSPORT_DTLS` | Enables the CoAP/DTLS binding. It depends on `CONFIG_COAP`, `CONFIG_COAP_CLIENT`, `CONFIG_NET_SOCKETS`, `CONFIG_MBEDTLS` and `CONFIG_NET_SOCKETS_SOCKOPT_TLS` and selects the mbed TLS PSK key exchange, the DTLS protocol and the CCM and SHA-256 algorithms. | `y` |
 | `CONFIG_SIRENA_LWM2M_TRANSPORT_COAP_TCP` | Enables the CoAP/TCP binding of RFC 8323. It depends on `CONFIG_NET_SOCKETS` and `CONFIG_NET_TCP`. | `n` |
-| `CONFIG_SIRENA_LWM2M_COAP_TCP_MAX_MESSAGE_SIZE` | Maximum size of a CoAP message the TCP binding accepts, the value it announces in its capability message and the size of its frame buffers. | 512 |
+| `CONFIG_SIRENA_LWM2M_COAP_TCP_MAX_MESSAGE_SIZE` | Maximum size of a CoAP message the TCP binding accepts and the value it announces in its capability message. It is a policy number: the binding keeps a header-and-options buffer and one chunk buffer, so raising it does not raise the memory the binding holds. | 512 |
+| `CONFIG_SIRENA_LWM2M_COAP_TCP_BLOCK_SIZE` | Chunk size the TCP binding hands to the application while it receives a firmware package. The effective size is the configured value rounded down to a power of two and capped at half of `CONFIG_SIRENA_LWM2M_COAP_TCP_MAX_MESSAGE_SIZE`. | 256 |
 | `CONFIG_SIRENA_LWM2M_COAP_TCP_RESPONSE_TIMEOUT_MS` | Time the TCP binding waits for a server response. | 10000 |
 | `CONFIG_SIRENA_LWM2M_COAP_TCP_PATH_MAX` | Length of the request path the TCP binding builds. | 128 |
 | `CONFIG_SIRENA_LWM2M_COAP_TCP_OPTION_VALUE_MAX` | Length of a Uri-Path segment and of a Uri-Query parameter of the TCP binding. | 64 |
@@ -1021,6 +1036,7 @@ are documented in [Protocol Core](protocol.md).
 npm run test:coap
 npm run test:coap-override
 npm run test:coap-tcp
+npm run test:coap-tcp-large
 npm run test:coap-tcp-nosec
 npm run test:dtls
 npm run test:dtls-bootstrap

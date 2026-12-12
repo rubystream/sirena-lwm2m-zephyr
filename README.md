@@ -128,6 +128,7 @@ npm run test:protocol  # build and run the protocol tests
 npm run test:protocol-bounds  # build and run the protocol bounds tests
 npm run test:mqtt  # build and run the MQTT transport tests
 npm run test:coap-tcp  # build and run the CoAP/TCP transport tests
+npm run test:coap-tcp-large  # build and run the CoAP/TCP transport tests with a large firmware package
 npm run test:sample  # build and run the end-to-end sample tests
 npm run test:conformance  # build and run the two-tier conformance harness
 npm run test:conformance:leshan  # run the Leshan tier of the conformance harness
@@ -162,7 +163,7 @@ off by default: it is enabled with
 their configuration.
 
 The client carries the optional Firmware Update object (5). It is enabled with
-`CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL` on a CoAP or DTLS
+`CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL` on a CoAP, DTLS or CoAP/TCP
 transport, and it is push only: the server writes the package and the
 application owns the storage, the validation, the installation and the
 restart. See [Built-in LwM2M Objects](docs/objects.md) for the object, the

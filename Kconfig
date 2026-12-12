@@ -89,14 +89,14 @@ config SIRENA_LWM2M_OBJECT_DEVICE_OPTIONAL
 config SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL
 	bool "Enable Firmware Update object (5)"
 	default n
-	depends on SIRENA_LWM2M_TRANSPORT_COAP || SIRENA_LWM2M_TRANSPORT_DTLS
+	depends on SIRENA_LWM2M_TRANSPORT_COAP || SIRENA_LWM2M_TRANSPORT_DTLS || SIRENA_LWM2M_TRANSPORT_COAP_TCP
 	help
 	  Enables the optional LwM2M Firmware Update object. The client
 	  carries the object and forwards a server-written package to the
 	  application through the firmware update callback contract.
-	  Requires a CoAP-style transport; the object belongs to the CoAP
-	  and DTLS bindings and the MQTT registration payload never
-	  advertises it.
+	  Requires a CoAP-style transport; the object belongs to the CoAP,
+	  DTLS and CoAP/TCP bindings and the MQTT registration payload
+	  never advertises it.
 
 config SIRENA_LWM2M_LWM2M_VERSION
 	string "LwM2M version the client announces in the registration"
@@ -181,12 +181,14 @@ config SIRENA_LWM2M_FIRMWARE_PACKAGE_VERSION_MAX
 
 config SIRENA_LWM2M_FIRMWARE_PACKAGE_SIZE_MAX
 	int "Maximum total size of one Firmware Update package transfer"
-	default 256
+	default 4096
 	range 1 65536
 	depends on SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL
 	help
 	  Bounds the total number of bytes the client accepts in one
-	  firmware package transfer. A transfer whose announced size or
+	  firmware package transfer. The default covers a package larger
+	  than one CoAP/TCP frame; a build that wants the old bound sets
+	  it back. A transfer whose announced size or
 	  whose running total crosses this limit is aborted, the state
 	  returns to idle and the result is set to not enough space.
 
@@ -371,8 +373,43 @@ config SIRENA_LWM2M_COAP_TCP_MAX_MESSAGE_SIZE
 	depends on SIRENA_LWM2M_TRANSPORT_COAP_TCP
 	help
 	  The maximum size of a CoAP message the TCP binding accepts. The
-	  binding announces it in its capability message, and its frame
-	  buffers are sized from it.
+	  binding announces it in its capability message, so the platform
+	  and the device agree on the largest frame.
+
+	  It is a policy number, not a memory cost: the binding keeps a
+	  header-and-options buffer and one chunk buffer, so raising this
+	  limit does not raise the memory the binding holds. A frame whose
+	  length is larger is refused with 4.13 and drained off the socket.
+
+	  The binding holds the header, the options and the payload of a
+	  frame in those two buffers, so a frame whose options do not fit
+	  the header-and-options buffer, or whose payload is larger than
+	  the protocol payload limit, is refused with 4.13 as well. The
+	  payload of a firmware package is the exception: it is streamed to
+	  the application in chunks and is never assembled in the client.
+
+	  The binding always consumes the frame it received: a refusal
+	  answers the request, not the frame, so the connection stays in
+	  sync.
+
+config SIRENA_LWM2M_COAP_TCP_BLOCK_SIZE
+	int "CoAP block size in bytes for firmware package reception over CoAP/TCP"
+	default 256
+	range 16 1024
+	depends on SIRENA_LWM2M_TRANSPORT_COAP_TCP
+	depends on SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL
+	help
+	  The chunk size the TCP binding hands to the application while it
+	  receives a firmware package. The payload of a package frame is
+	  never assembled in the client: the binding streams it out of the
+	  socket in chunks of this size.
+
+	  The effective size is the configured value rounded down to a
+	  power of two and capped at half of
+	  CONFIG_SIRENA_LWM2M_COAP_TCP_MAX_MESSAGE_SIZE, so that a chunk
+	  always fits the receive buffers. The binding holds one buffer of
+	  this size, so the limit of 1024 bytes bounds the memory a
+	  transfer costs.
 
 config SIRENA_LWM2M_COAP_TCP_RESPONSE_TIMEOUT_MS
 	int "Time the binding waits for a server response in milliseconds"

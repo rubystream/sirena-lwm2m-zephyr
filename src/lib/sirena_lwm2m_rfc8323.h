@@ -34,6 +34,8 @@ struct sirena_lwm2m_rfc8323_message {
     const uint8_t *token;
     uint16_t option_count;
     struct sirena_lwm2m_rfc8323_option options[SIRENA_LWM2M_RFC8323_OPTION_MAX];
+    size_t header_length;
+    size_t frame_length;
     size_t payload_length;
     const uint8_t *payload;
 };
@@ -44,5 +46,8 @@ int sirena_lwm2m_rfc8323_decode(const uint8_t *buffer, size_t length,
                                 struct sirena_lwm2m_rfc8323_message *message);
 int sirena_lwm2m_rfc8323_frame_size(const uint8_t *buffer, size_t available,
                                     size_t *frame_length);
+
+int sirena_lwm2m_rfc8323_decode_header(const uint8_t *buffer, size_t available,
+                                       struct sirena_lwm2m_rfc8323_message *message);
 
 #endif

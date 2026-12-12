@@ -389,9 +389,10 @@ same number. Nothing is hard-wired to an instance number.
 The Firmware Update object (OMNA id 5) is opt-in. It is compiled and
 registered only when `CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL` is
 enabled, which requires a CoAP-style transport
-(`CONFIG_SIRENA_LWM2M_TRANSPORT_COAP` or
-`CONFIG_SIRENA_LWM2M_TRANSPORT_DTLS`). The object belongs to the CoAP and
-DTLS bindings: the MQTT registration payload never advertises it. The public
+(`CONFIG_SIRENA_LWM2M_TRANSPORT_COAP`,
+`CONFIG_SIRENA_LWM2M_TRANSPORT_DTLS` or
+`CONFIG_SIRENA_LWM2M_TRANSPORT_COAP_TCP`). The object belongs to the CoAP,
+DTLS and CoAP/TCP bindings: the MQTT registration payload never advertises it. The public
 header is
 `src/include/sirena/lwm2m/firmware_update.h` and the implementation is
 `src/lib/sirena_lwm2m_firmware_update.c`.
@@ -561,7 +562,7 @@ that the server sees a transition while it runs.
 - One transfer is in flight at a time. `transfer_start` returns `-EBUSY`
   when a transfer is already in flight.
 - The size cap `CONFIG_SIRENA_LWM2M_FIRMWARE_PACKAGE_SIZE_MAX` (default
-  `256`) bounds the total number of bytes the client accepts in one transfer.
+  `4096`) bounds the total number of bytes the client accepts in one transfer.
   A transfer whose announced size or whose running total crosses this limit is
   aborted, the state returns to idle and the result is set to not enough space.
   The client answers the server with `4.13 Request Entity Too Large` when the
@@ -580,21 +581,24 @@ that the server sees a transition while it runs.
   a block plus the CoAP header always fits the message buffer. A larger block
   is refused with an error response instead of being silently dropped.
 - A package that fits into one message needs no block: the server writes it
-  in a single request. Such a write is bounded by the CoAP message buffer,
-  `CONFIG_SIRENA_LWM2M_COAP_MESSAGE_MAX`, so with the default size cap of
-  `256` the cap is already reachable in a single message.
+  in a single request. Over CoAP/UDP such a write is bounded by the CoAP
+  message buffer, `CONFIG_SIRENA_LWM2M_COAP_MESSAGE_MAX`, which reaches 2048
+  bytes at most. A larger package arrives block-wise over that binding, and
+  the size cap bounds the sum of the blocks.
 - The block-wise reception lives in the CoAP endpoint,
-  `src/lib/sirena_lwm2m_coap_endpoint.c`. The protocol core stays transport
-  neutral and knows nothing of blocks. See
-  [Transport Bindings](transport.md).
+  `src/lib/sirena_lwm2m_coap_endpoint.c`. Over CoAP/TCP the package is not
+  block-wise: the platform writes it in one frame and the binding streams the
+  payload of that frame to the application in chunks, so the image never
+  reaches the client whole. The protocol core stays transport neutral and
+  knows nothing of blocks. See [Transport Bindings](transport.md).
 
 ### What the support does not cover
 
 - No pull mode and no HTTP fetcher. The Package URI is stored and read back
   only.
-- No firmware over MQTT. The Firmware Update object belongs to the CoAP and
-  DTLS bindings and the MQTT registration payload never advertises it. The
-  MQTT binding has no block-wise transfer of large payloads at all.
+- No firmware over MQTT. The Firmware Update object belongs to the CoAP, DTLS
+  and CoAP/TCP bindings and the MQTT registration payload never advertises it.
+  The MQTT binding has no block-wise transfer of large payloads at all.
 - No flash access in the module, no image storage and no reboot. The
   application owns the bytes, the storage, the validation, the installation and
   the restart.
@@ -639,11 +643,11 @@ the announced LwM2M version come from Kconfig:
 | `CONFIG_SIRENA_LWM2M_SERVER_STRING_MAX` | Server-side strings such as the binding | 32 |
 | `CONFIG_SIRENA_LWM2M_DEVICE_STRING_MAX` | Device metadata strings | 32 |
 | `CONFIG_SIRENA_LWM2M_LWM2M_VERSION` | The LwM2M version the client announces in the registration | 1.2 |
-| `CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL` | Enables the Firmware Update object (5) and its registration. It depends on `CONFIG_SIRENA_LWM2M_TRANSPORT_COAP` or `CONFIG_SIRENA_LWM2M_TRANSPORT_DTLS`. | `n` |
+| `CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL` | Enables the Firmware Update object (5) and its registration. It depends on `CONFIG_SIRENA_LWM2M_TRANSPORT_COAP`, `CONFIG_SIRENA_LWM2M_TRANSPORT_DTLS` or `CONFIG_SIRENA_LWM2M_TRANSPORT_COAP_TCP`. | `n` |
 | `CONFIG_SIRENA_LWM2M_FIRMWARE_PACKAGE_URI_MAX` | Buffer that holds the stored package URI | 32 |
 | `CONFIG_SIRENA_LWM2M_FIRMWARE_PACKAGE_NAME_MAX` | Buffer that holds the package name the application supplies | 32 |
 | `CONFIG_SIRENA_LWM2M_FIRMWARE_PACKAGE_VERSION_MAX` | Buffer that holds the package version the application supplies | 32 |
-| `CONFIG_SIRENA_LWM2M_FIRMWARE_PACKAGE_SIZE_MAX` | Total bytes accepted in one firmware package transfer | 256 |
+| `CONFIG_SIRENA_LWM2M_FIRMWARE_PACKAGE_SIZE_MAX` | Total bytes accepted in one firmware package transfer | 4096 |
 | `CONFIG_SIRENA_LWM2M_COAP_BLOCK_SIZE` | CoAP block size in bytes for firmware package reception | 64 |
 
 `CONFIG_SIRENA_LWM2M_MAX_RESOURCES_PER_INSTANCE` defaults to 16 and rises to 25
