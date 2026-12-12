@@ -35,6 +35,20 @@ int sirena_lwm2m_endpoint_path_segment(const char *segment, size_t length, uint1
     return 0;
 }
 
+bool sirena_lwm2m_endpoint_is_firmware_package(const struct sirena_lwm2m_endpoint_request *request)
+{
+#if IS_ENABLED(CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL)
+    if (request->path_count >= 3U &&
+        request->path[0] == SIRENA_LWM2M_FIRMWARE_UPDATE_OBJECT_ID &&
+        request->path[1] == 0U &&
+        request->path[2] == SIRENA_LWM2M_FIRMWARE_UPDATE_PACKAGE_RESOURCE) {
+        return true;
+    }
+#endif
+
+    return false;
+}
+
 uint8_t sirena_lwm2m_endpoint_status_code(enum sirena_lwm2m_status status)
 {
     switch (status) {
@@ -294,16 +308,7 @@ int sirena_lwm2m_endpoint_execute(const struct sirena_lwm2m_endpoint_request *re
                 response->code = COAP_RESPONSE_CODE_BAD_REQUEST;
                 return 0;
             }
-            bool is_firmware_target = false;
-
-#if IS_ENABLED(CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL)
-            if (request->path_count >= 3U &&
-                request->path[0] == SIRENA_LWM2M_FIRMWARE_UPDATE_OBJECT_ID &&
-                request->path[1] == 0U &&
-                request->path[2] == SIRENA_LWM2M_FIRMWARE_UPDATE_PACKAGE_RESOURCE) {
-                is_firmware_target = true;
-            }
-#endif
+            bool is_firmware_target = sirena_lwm2m_endpoint_is_firmware_package(request);
 
             if (!is_firmware_target) {
                 static const char reason[] = "no streaming consumer";

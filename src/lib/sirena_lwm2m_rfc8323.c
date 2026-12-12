@@ -370,6 +370,10 @@ int sirena_lwm2m_rfc8323_decode_header(const uint8_t *buffer, size_t available,
             return -EINVAL;
         }
 
+        if (option_count > 0U && (uint16_t)(previous_number + delta_value) < previous_number) {
+            return -EINVAL;
+        }
+
         message->options[option_count].number = (uint16_t)(previous_number + delta_value);
         message->options[option_count].length = length_value;
         message->options[option_count].value = length_value > 0U ? &buffer[value_position] : NULL;

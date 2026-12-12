@@ -395,7 +395,9 @@ int sirena_lwm2m_coap_tcp_get_location_path(char *buffer, size_t *length);
   `4.13 Request Entity Too Large`, the frame is drained off the socket and the
   connection stays in sync. A frame whose payload is larger than the protocol
   payload limit is refused with `4.13 Request Entity Too Large` as well,
-  unless it carries a firmware package.
+  unless it carries a firmware package. The frame itself is always accepted
+  and consumed: the refusal answers the request, not the frame, so the
+  connection stays in sync.
 
 ### Error codes
 

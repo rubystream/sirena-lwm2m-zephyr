@@ -72,6 +72,7 @@ struct sirena_lwm2m_endpoint_observer {
 };
 
 uint8_t sirena_lwm2m_endpoint_status_code(enum sirena_lwm2m_status status);
+bool sirena_lwm2m_endpoint_is_firmware_package(const struct sirena_lwm2m_endpoint_request *request);
 int sirena_lwm2m_endpoint_path_segment(const char *segment, size_t length, uint16_t *value);
 int sirena_lwm2m_endpoint_execute(const struct sirena_lwm2m_endpoint_request *request,
                                    struct sirena_lwm2m_endpoint_response *response);
