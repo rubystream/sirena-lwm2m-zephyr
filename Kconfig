@@ -471,6 +471,25 @@ config SIRENA_LWM2M_COAP_TLS_MAX_MESSAGE_SIZE
 	help
 	  The maximum size of a CoAP message the TLS binding accepts.
 
+config SIRENA_LWM2M_COAP_TLS_BLOCK_SIZE
+	int "CoAP block size in bytes for firmware package reception over CoAP/TLS"
+	default 256
+	range 16 1024
+	depends on SIRENA_LWM2M_TRANSPORT_COAP_TLS
+	depends on SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL
+	help
+	  The chunk size the TLS binding hands to the application while it
+	  receives a firmware package. The payload of a package frame is
+	  never assembled in the client: the binding streams it out of the
+	  socket in chunks of this size.
+
+	  The effective size is the configured value rounded down to a
+	  power of two and capped at half of
+	  CONFIG_SIRENA_LWM2M_COAP_TLS_MAX_MESSAGE_SIZE, so that a chunk
+	  always fits the receive buffers. The binding holds one buffer of
+	  this size, so the limit of 1024 bytes bounds the memory a
+	  transfer costs.
+
 config SIRENA_LWM2M_COAP_TLS_RESPONSE_TIMEOUT_MS
 	int "Time the binding waits for a server response in milliseconds"
 	default 10000

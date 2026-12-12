@@ -50,6 +50,8 @@
     "test:conformance": "sh scripts/test-conformance.sh all",
     "test:conformance:leshan": "sh scripts/test-conformance.sh leshan",
     "test:conformance:sirena": "sh scripts/test-conformance.sh sirena",
-    "test:leshan": "sh scripts/test-conformance.sh leshan"
+    "test:leshan": "sh scripts/test-conformance.sh leshan",
+    "test:coap-tls-large": "timeout --foreground 600 docker compose run --rm -T -w /opt/zephyr-workspace zephyr west build -t run -b native_sim /workspace/src/tests/coap-tls -d /workspace/build/coap-tls-large --extra-conf /workspace/src/tests/coap-tls/prj-large.conf",
+    "test:coap-tls-stall": "timeout --foreground 600 docker compose run --rm -T -w /opt/zephyr-workspace zephyr west build -t run -b native_sim /workspace/src/tests/coap-tls -d /workspace/build/coap-tls-stall --extra-conf /workspace/src/tests/coap-tls/prj-stall.conf"
   }
 }
