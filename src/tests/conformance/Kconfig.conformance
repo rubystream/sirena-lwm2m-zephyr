@@ -74,4 +74,16 @@ config SIRENA_LWM2M_CONFORMANCE_BOOTSTRAP_URI
 	help
 	  The URI of the bootstrap server of the platform.
 
+config SIRENA_LWM2M_CONFORMANCE_FIRMWARE_PACKAGE_SIZE
+	int "Number of bytes the tier writes to the package resource"
+	default 1024
+	range 1 65536
+	depends on SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL
+	help
+	  The size of the package the Sirena tier writes to the package
+	  resource of the Firmware Update object. It is larger than one
+	  frame of the default announced maximum, so that the tier proves
+	  the large payload path of the TCP binding. The harness checks that
+	  the client received exactly this number of bytes.
+
 endmenu

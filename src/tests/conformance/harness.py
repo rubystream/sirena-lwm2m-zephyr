@@ -209,6 +209,21 @@ def check_value(name, value, expected, expected_type):
                            repr(expected_type))
 
 
+def write_firmware_package(server, package_path, state_path, result_path, observation, package):
+    server.write(package_path, package, "opaque")
+    report("the " + server.name + " server wrote " + str(len(package)) + " bytes to " +
+           package_path)
+    value = server.wait_for_notification_value(observation, state_path, 1, 30)
+    check_value("the notification of " + state_path, value, 1, "integer")
+    report("the " + server.name + " server received the notification of " + state_path +
+           " with the downloading state")
+    value = server.read(state_path)
+    check_value("the read of " + state_path, value, 2, "integer")
+    value = server.read(result_path)
+    check_value("the read of " + result_path, value, 0, "integer")
+    report("the " + server.name + " server read the downloaded state and the result")
+
+
 def wait_for_client(process, timeout):
     deadline = time.time() + timeout
     while time.time() < deadline:
@@ -340,18 +355,8 @@ def run_tier(name):
             check_value("the read of " + firmware_state_path, value, 0, "integer")
             report("the " + server.name + " server read " + firmware_state_path +
                    " before the write and got the idle state")
-            server.write(firmware_package_path, [1, 2, 3, 4], "opaque")
-            report("the " + server.name + " server wrote " + firmware_package_path)
-            value = server.wait_for_notification_value(firmware_observation,
-                                                        firmware_state_path, 1, 30)
-            check_value("the notification of " + firmware_state_path, value, 1, "integer")
-            report("the " + server.name + " server received the notification of " +
-                   firmware_state_path + " with the downloading state")
-            value = server.read(firmware_state_path)
-            check_value("the read of " + firmware_state_path, value, 2, "integer")
-            value = server.read(firmware_result_path)
-            check_value("the read of " + firmware_result_path, value, 0, "integer")
-            report("the " + server.name + " server read the downloaded state and the result")
+            write_firmware_package(server, firmware_package_path, firmware_state_path,
+                                   firmware_result_path, firmware_observation, [1, 2, 3, 4])
             server.execute(firmware_update_path)
             report("the " + server.name + " server executed " + firmware_update_path)
             value = server.wait_for_notification_value(firmware_observation,
@@ -365,6 +370,25 @@ def run_tier(name):
             check_value("the read of " + firmware_state_path, value, 0, "integer")
             report("the " + server.name + " server read the result of the installation and the " +
                    "idle state")
+            package_size = config_int(config,
+                                      "CONFIG_SIRENA_LWM2M_CONFORMANCE_FIRMWARE_PACKAGE_SIZE")
+            large_package = [(index % 251) for index in range(package_size)]
+            write_firmware_package(server, firmware_package_path, firmware_state_path,
+                                   firmware_result_path, firmware_observation, large_package)
+            server.wait_for_registration(endpoint, 30)
+            report("the " + server.name + " server still carries the registration after the " +
+                   "package of " + str(package_size) + " bytes")
+            server.execute(firmware_update_path)
+            report("the " + server.name + " server executed " + firmware_update_path)
+            value = server.wait_for_notification_value(firmware_observation,
+                                                        firmware_state_path, 3, 30)
+            check_value("the notification of " + firmware_state_path, value, 3, "integer")
+            value = server.read(firmware_result_path)
+            check_value("the read of " + firmware_result_path, value, 0, "integer")
+            value = server.read(firmware_state_path)
+            check_value("the read of " + firmware_state_path, value, 0, "integer")
+            report("the " + server.name + " server read the result of the installation of the " +
+                   "large package and the idle state")
 
         server.execute(reboot_path)
         report("the " + server.name + " server executed " + reboot_path + " and the client answered")
