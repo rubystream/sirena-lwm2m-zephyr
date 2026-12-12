@@ -442,7 +442,8 @@ static struct peer_record peer;
 #if IS_ENABLED(CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL)
 #define PEER_PACKAGE_SIZE 1024U
 #define PEER_PACKAGE_BLOCK_SIZE 256U
-#define PEER_OVERSIZED_PACKAGE_SIZE (CONFIG_SIRENA_LWM2M_FIRMWARE_PACKAGE_SIZE_MAX + 1U)
+#define PEER_OVERSIZED_PACKAGE_SIZE \
+    MIN(CONFIG_SIRENA_LWM2M_FIRMWARE_PACKAGE_SIZE_MAX + 1U, PEER_FRAME_MAX - 16U)
 
 static volatile size_t firmware_begin_size;
 static volatile size_t firmware_chunk_total;
@@ -482,6 +483,20 @@ static void firmware_fail_cb(enum sirena_lwm2m_firmware_update_result result, vo
     firmware_failed = true;
     firmware_fail_calls++;
     firmware_fail_result = result;
+}
+
+static struct sirena_lwm2m_firmware_update_callbacks firmware_callbacks;
+
+static void firmware_callbacks_register(void)
+{
+    memset(&firmware_callbacks, 0, sizeof(firmware_callbacks));
+    firmware_callbacks.begin = firmware_begin_cb;
+    firmware_callbacks.chunk = firmware_chunk_cb;
+    firmware_callbacks.complete = firmware_complete_cb;
+    firmware_callbacks.fail = firmware_fail_cb;
+
+    zassert_equal(sirena_lwm2m_firmware_update_register(&firmware_callbacks, NULL), 0,
+                  "the firmware callbacks were not registered");
 }
 #endif
 
@@ -735,7 +750,9 @@ static int peer_send_write_attributes(int fd)
 #define PEER_LARGE_PAYLOAD_TOKEN_1 0xE1U
 #define PEER_AFTER_REFUSAL_TOKEN_0 0xD0U
 #define PEER_AFTER_REFUSAL_TOKEN_1 0xD1U
-#define PEER_LARGE_PAYLOAD_SIZE 300U
+#define PEER_LARGE_PAYLOAD_SIZE \
+    MIN(CONFIG_SIRENA_LWM2M_PROTOCOL_PAYLOAD_MAX + 1U, \
+        CONFIG_SIRENA_LWM2M_COAP_TCP_MAX_MESSAGE_SIZE - 16U)
 
 static uint8_t peer_large_payload[PEER_LARGE_PAYLOAD_SIZE];
 
@@ -1376,7 +1393,6 @@ ZTEST(sirena_lwm2m_coap_tcp_peer, test_reconnects_after_a_closed_connection)
 
 ZTEST(sirena_lwm2m_coap_tcp_peer, test_receives_a_package_larger_than_one_frame)
 {
-    struct sirena_lwm2m_firmware_update_callbacks callbacks;
     size_t i;
     int rc;
 
@@ -1384,14 +1400,7 @@ ZTEST(sirena_lwm2m_coap_tcp_peer, test_receives_a_package_larger_than_one_frame)
         ztest_test_skip();
     }
 
-    memset(&callbacks, 0, sizeof(callbacks));
-    callbacks.begin = firmware_begin_cb;
-    callbacks.chunk = firmware_chunk_cb;
-    callbacks.complete = firmware_complete_cb;
-    callbacks.fail = firmware_fail_cb;
-
-    rc = sirena_lwm2m_firmware_update_register(&callbacks, NULL);
-    zassert_equal(rc, 0, "the firmware callbacks were not registered");
+    firmware_callbacks_register();
 
     for (i = 0U; i < sizeof(peer_package); ++i) {
         peer_package[i] = (uint8_t)(i & 0xFFU);
@@ -1437,7 +1446,6 @@ ZTEST(sirena_lwm2m_coap_tcp_peer, test_receives_a_package_larger_than_one_frame)
 
 ZTEST(sirena_lwm2m_coap_tcp_peer, test_refuses_a_package_larger_than_the_package_size_limit)
 {
-    struct sirena_lwm2m_firmware_update_callbacks callbacks;
     size_t i;
     int rc;
 
@@ -1445,14 +1453,11 @@ ZTEST(sirena_lwm2m_coap_tcp_peer, test_refuses_a_package_larger_than_the_package
         ztest_test_skip();
     }
 
-    memset(&callbacks, 0, sizeof(callbacks));
-    callbacks.begin = firmware_begin_cb;
-    callbacks.chunk = firmware_chunk_cb;
-    callbacks.complete = firmware_complete_cb;
-    callbacks.fail = firmware_fail_cb;
+    if (CONFIG_SIRENA_LWM2M_FIRMWARE_PACKAGE_SIZE_MAX + 1U > PEER_FRAME_MAX - 16U) {
+        ztest_test_skip();
+    }
 
-    rc = sirena_lwm2m_firmware_update_register(&callbacks, NULL);
-    zassert_equal(rc, 0, "the firmware callbacks were not registered");
+    firmware_callbacks_register();
 
     for (i = 0U; i < sizeof(peer_oversized_package); ++i) {
         peer_oversized_package[i] = (uint8_t)(i & 0xFFU);
@@ -1489,7 +1494,6 @@ ZTEST(sirena_lwm2m_coap_tcp_peer, test_refuses_a_package_larger_than_the_package
 
 ZTEST(sirena_lwm2m_coap_tcp_peer, test_aborts_an_interrupted_transfer)
 {
-    struct sirena_lwm2m_firmware_update_callbacks callbacks;
     int64_t state = -1;
     size_t length = sizeof(state);
     int rc;
@@ -1498,14 +1502,7 @@ ZTEST(sirena_lwm2m_coap_tcp_peer, test_aborts_an_interrupted_transfer)
         ztest_test_skip();
     }
 
-    memset(&callbacks, 0, sizeof(callbacks));
-    callbacks.begin = firmware_begin_cb;
-    callbacks.chunk = firmware_chunk_cb;
-    callbacks.complete = firmware_complete_cb;
-    callbacks.fail = firmware_fail_cb;
-
-    rc = sirena_lwm2m_firmware_update_register(&callbacks, NULL);
-    zassert_equal(rc, 0, "the firmware callbacks were not registered");
+    firmware_callbacks_register();
 
     firmware_chunk_total = 0U;
     firmware_chunk_calls = 0U;
@@ -1523,6 +1520,8 @@ ZTEST(sirena_lwm2m_coap_tcp_peer, test_aborts_an_interrupted_transfer)
     zassert_true(peer_wait_for(&firmware_failed, PEER_TIMEOUT_MS),
                  "the interrupted transfer did not fail");
     zassert_equal(firmware_fail_calls, 1U, "the application was told more than once");
+    zassert_equal(firmware_fail_result, SIRENA_LWM2M_FIRMWARE_UPDATE_RESULT_INVALID_PACKAGE,
+                  "the interruption did not report the broken package");
     zassert_false(firmware_complete_seen, "the interrupted transfer completed");
 
     rc = sirena_lwm2m_get(5U, 0U, SIRENA_LWM2M_FIRMWARE_UPDATE_STATE_RESOURCE, &state, &length);
@@ -1536,7 +1535,6 @@ ZTEST(sirena_lwm2m_coap_tcp_peer, test_aborts_an_interrupted_transfer)
 
 ZTEST(sirena_lwm2m_coap_tcp_peer, test_ends_a_stalled_transfer_with_a_failure)
 {
-    struct sirena_lwm2m_firmware_update_callbacks callbacks;
     int64_t state = -1;
     size_t length = sizeof(state);
     int rc;
@@ -1545,14 +1543,7 @@ ZTEST(sirena_lwm2m_coap_tcp_peer, test_ends_a_stalled_transfer_with_a_failure)
         ztest_test_skip();
     }
 
-    memset(&callbacks, 0, sizeof(callbacks));
-    callbacks.begin = firmware_begin_cb;
-    callbacks.chunk = firmware_chunk_cb;
-    callbacks.complete = firmware_complete_cb;
-    callbacks.fail = firmware_fail_cb;
-
-    rc = sirena_lwm2m_firmware_update_register(&callbacks, NULL);
-    zassert_equal(rc, 0, "the firmware callbacks were not registered");
+    firmware_callbacks_register();
 
     firmware_chunk_total = 0U;
     firmware_chunk_calls = 0U;
@@ -1569,6 +1560,8 @@ ZTEST(sirena_lwm2m_coap_tcp_peer, test_ends_a_stalled_transfer_with_a_failure)
     zassert_true(peer_wait_for(&firmware_failed, PEER_TIMEOUT_MS),
                  "the stalled transfer did not fail");
     zassert_equal(firmware_fail_calls, 1U, "the application was told more than once");
+    zassert_equal(firmware_fail_result, SIRENA_LWM2M_FIRMWARE_UPDATE_RESULT_INVALID_PACKAGE,
+                  "the stall did not report the broken package");
     zassert_false(firmware_complete_seen, "the stalled transfer completed");
 
     rc = sirena_lwm2m_get(5U, 0U, SIRENA_LWM2M_FIRMWARE_UPDATE_STATE_RESOURCE, &state, &length);
@@ -1587,6 +1580,11 @@ ZTEST(sirena_lwm2m_coap_tcp_peer, test_refuses_a_payload_larger_than_the_buffer)
     int rc;
 
     if (peer_start_rc != 0) {
+        ztest_test_skip();
+    }
+
+    if (CONFIG_SIRENA_LWM2M_PROTOCOL_PAYLOAD_MAX + 1U >
+        CONFIG_SIRENA_LWM2M_COAP_TCP_MAX_MESSAGE_SIZE - 16U) {
         ztest_test_skip();
     }
 
