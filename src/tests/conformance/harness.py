@@ -373,14 +373,17 @@ def run_tier(name):
             package_size = config_int(config,
                                       "CONFIG_SIRENA_LWM2M_CONFORMANCE_FIRMWARE_PACKAGE_SIZE")
             large_package = [(index % 251) for index in range(package_size)]
+            large_observation = server.observe(firmware_state_path)
+            report("the " + server.name + " server observes " + firmware_state_path +
+                   " for the large package")
             write_firmware_package(server, firmware_package_path, firmware_state_path,
-                                   firmware_result_path, firmware_observation, large_package)
+                                   firmware_result_path, large_observation, large_package)
             server.wait_for_registration(endpoint, 30)
             report("the " + server.name + " server still carries the registration after the " +
                    "package of " + str(package_size) + " bytes")
             server.execute(firmware_update_path)
             report("the " + server.name + " server executed " + firmware_update_path)
-            value = server.wait_for_notification_value(firmware_observation,
+            value = server.wait_for_notification_value(large_observation,
                                                         firmware_state_path, 3, 30)
             check_value("the notification of " + firmware_state_path, value, 3, "integer")
             value = server.read(firmware_result_path)

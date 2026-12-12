@@ -81,9 +81,12 @@ config SIRENA_LWM2M_CONFORMANCE_FIRMWARE_PACKAGE_SIZE
 	depends on SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL
 	help
 	  The size of the package the Sirena tier writes to the package
-	  resource of the Firmware Update object. It is larger than one
-	  frame of the default announced maximum, so that the tier proves
-	  the large payload path of the TCP binding. The harness checks that
-	  the client received exactly this number of bytes.
+	  resource of the Firmware Update object. It is larger than the frame
+	  the default announced maximum accepts, so that the tier proves the
+	  large payload path of the TCP binding. The tier build raises the
+	  announced maximum and the package size limit, so that the frame of
+	  the package fits. The harness checks that the client received
+	  exactly this number of bytes and that it arrived in more than one
+	  chunk.
 
 endmenu
