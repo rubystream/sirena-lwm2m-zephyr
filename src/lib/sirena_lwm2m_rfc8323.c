@@ -1,4 +1,5 @@
 #include "sirena_lwm2m_rfc8323.h"
+#include <stdint.h>
 #include <stdbool.h>
 #include <string.h>
 
@@ -278,6 +279,9 @@ int sirena_lwm2m_rfc8323_decode_header(const uint8_t *buffer, size_t available,
     }
 
     options_start = 1U + extended_bytes + 1U + tkl;
+    if ((size_t)opt_payload_len > SIZE_MAX - options_start) {
+        return -EINVAL;
+    }
     options_end = options_start + opt_payload_len;
     message->frame_length = options_end;
 

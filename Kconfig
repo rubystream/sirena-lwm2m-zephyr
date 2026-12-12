@@ -395,6 +395,7 @@ config SIRENA_LWM2M_COAP_TCP_BLOCK_SIZE
 	default 256
 	range 16 1024
 	depends on SIRENA_LWM2M_TRANSPORT_COAP_TCP
+	depends on SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL
 	help
 	  The chunk size the TCP binding hands to the application while it
 	  receives a firmware package. The payload of a package frame is

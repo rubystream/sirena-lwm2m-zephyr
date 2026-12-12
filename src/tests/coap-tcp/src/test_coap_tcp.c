@@ -415,6 +415,7 @@ struct peer_record {
     volatile bool package_answered;
     volatile uint8_t package_answer_count;
     volatile uint8_t package_answer_code;
+    volatile bool package_answered_after_complete;
     volatile bool post_package_answered;
     volatile bool failed;
     uint8_t registration_code;
@@ -434,6 +435,48 @@ struct peer_record {
 };
 
 static struct peer_record peer;
+
+#if IS_ENABLED(CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL)
+#define PEER_PACKAGE_SIZE 1024U
+#define PEER_PACKAGE_BLOCK_SIZE 256U
+
+static volatile size_t firmware_begin_size;
+static volatile size_t firmware_chunk_total;
+static volatile size_t firmware_chunk_calls;
+static volatile size_t firmware_chunk_max;
+static volatile bool firmware_complete_seen;
+static volatile bool firmware_failed;
+static uint8_t firmware_bytes[PEER_PACKAGE_SIZE];
+
+static void firmware_begin_cb(size_t total_size, void *user_data)
+{
+    firmware_begin_size = total_size;
+}
+
+static void firmware_chunk_cb(const void *data, size_t length, void *user_data)
+{
+    if (firmware_chunk_total + length <= sizeof(firmware_bytes)) {
+        memcpy(&firmware_bytes[firmware_chunk_total], data, length);
+    }
+
+    firmware_chunk_total += length;
+    firmware_chunk_calls++;
+    if (length > firmware_chunk_max) {
+        firmware_chunk_max = length;
+    }
+}
+
+static void firmware_complete_cb(void *user_data)
+{
+    firmware_complete_seen = true;
+}
+
+static void firmware_fail_cb(enum sirena_lwm2m_firmware_update_result result, void *user_data)
+{
+    firmware_failed = true;
+}
+#endif
+
 static int peer_start_rc;
 static K_MUTEX_DEFINE(peer_lock);
 static K_SEM_DEFINE(peer_event, 0, 8);
@@ -681,8 +724,6 @@ static int peer_send_write_attributes(int fd)
 }
 
 #if IS_ENABLED(CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL)
-#define PEER_PACKAGE_SIZE 1024U
-#define PEER_PACKAGE_BLOCK_SIZE 256U
 #define PEER_PACKAGE_TOKEN_0 0x80U
 #define PEER_PACKAGE_TOKEN_1 0x81U
 #define PEER_AFTER_PACKAGE_TOKEN_0 0xC0U
@@ -858,6 +899,7 @@ static void peer_handle(const struct sirena_lwm2m_rfc8323_message *message, int 
             peer.package_answered = true;
             peer.package_answer_count++;
             peer.package_answer_code = message->code;
+            peer.package_answered_after_complete = firmware_complete_seen;
             kind = PEER_KIND_PACKAGE_ANSWER;
         } else if (token_length == 2U && token[0] == PEER_AFTER_PACKAGE_TOKEN_0 &&
                    token[1] == PEER_AFTER_PACKAGE_TOKEN_1) {
@@ -1227,42 +1269,6 @@ ZTEST(sirena_lwm2m_coap_tcp_peer, test_reconnects_after_a_closed_connection)
 
 #if IS_ENABLED(CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL)
 
-static volatile size_t firmware_begin_size;
-static volatile size_t firmware_chunk_total;
-static volatile size_t firmware_chunk_calls;
-static volatile size_t firmware_chunk_max;
-static volatile bool firmware_complete_seen;
-static volatile bool firmware_failed;
-static uint8_t firmware_bytes[PEER_PACKAGE_SIZE];
-
-static void firmware_begin_cb(size_t total_size, void *user_data)
-{
-    firmware_begin_size = total_size;
-}
-
-static void firmware_chunk_cb(const void *data, size_t length, void *user_data)
-{
-    if (firmware_chunk_total + length <= sizeof(firmware_bytes)) {
-        memcpy(&firmware_bytes[firmware_chunk_total], data, length);
-    }
-
-    firmware_chunk_total += length;
-    firmware_chunk_calls++;
-    if (length > firmware_chunk_max) {
-        firmware_chunk_max = length;
-    }
-}
-
-static void firmware_complete_cb(void *user_data)
-{
-    firmware_complete_seen = true;
-}
-
-static void firmware_fail_cb(enum sirena_lwm2m_firmware_update_result result, void *user_data)
-{
-    firmware_failed = true;
-}
-
 ZTEST(sirena_lwm2m_coap_tcp_peer, test_receives_a_package_larger_than_one_frame)
 {
     struct sirena_lwm2m_firmware_update_callbacks callbacks;
@@ -1303,6 +1309,8 @@ ZTEST(sirena_lwm2m_coap_tcp_peer, test_receives_a_package_larger_than_one_frame)
     zassert_equal(peer.package_answer_count, 1U, "the package was answered more than once");
     zassert_equal(peer.package_answer_code, PEER_CODE_CHANGED,
                   "the package was not answered with 2.04 Changed");
+    zassert_true(peer.package_answered_after_complete,
+                 "the package was answered before the last chunk reached the application");
 
     zassert_false(firmware_failed, "the transfer failed");
     zassert_equal(firmware_begin_size, PEER_PACKAGE_SIZE, "the package size was not announced");

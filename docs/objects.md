@@ -583,8 +583,8 @@ that the server sees a transition while it runs.
 - A package that fits into one message needs no block: the server writes it
   in a single request. Over CoAP/UDP such a write is bounded by the CoAP
   message buffer, `CONFIG_SIRENA_LWM2M_COAP_MESSAGE_MAX`, which reaches 2048
-  bytes at most, so the default size cap of `4096` is out of reach over that
-  binding and a build that wants the cap to bite lowers it.
+  bytes at most. A larger package arrives block-wise over that binding, and
+  the size cap bounds the sum of the blocks.
 - The block-wise reception lives in the CoAP endpoint,
   `src/lib/sirena_lwm2m_coap_endpoint.c`. Over CoAP/TCP the package is not
   block-wise: the platform writes it in one frame and the binding streams the
