@@ -323,7 +323,7 @@ int sirena_lwm2m_endpoint_execute(const struct sirena_lwm2m_endpoint_request *re
             }
 
             {
-                uint8_t chunk[64];
+                uint8_t chunk[1024];
                 size_t received = 0U;
                 int rc;
 
@@ -340,7 +340,9 @@ int sirena_lwm2m_endpoint_execute(const struct sirena_lwm2m_endpoint_request *re
                 }
 
                 for (;;) {
-                    size_t got = chunked_reader(chunked_context, chunk, sizeof(chunk));
+                    size_t block_size = request->payload_block_size != 0U ? request->payload_block_size : 64U;
+                    size_t cap = block_size < sizeof(chunk) ? block_size : sizeof(chunk);
+                    size_t got = chunked_reader(chunked_context, chunk, cap);
 
                     if (got == 0U) {
                         break;
