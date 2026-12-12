@@ -154,6 +154,14 @@ int sirena_lwm2m_firmware_update_report_result(enum sirena_lwm2m_firmware_update
 int sirena_lwm2m_firmware_update_reset(void);
 
 /**
+ * Aborts a transfer that is in flight: fires the fail callback once, returns
+ * the state to idle and clears the transfer bookkeeping. A completed package
+ * and its Update Result are left untouched. Does nothing when no transfer is
+ * in flight.
+ */
+int sirena_lwm2m_firmware_update_abort_transfer(void);
+
+/**
  * Multi-block transfer API driven by the CoAP endpoint. The module never
  * stores the image: it hands every block to the application as it arrives.
  *

@@ -129,6 +129,7 @@ npm run test:protocol-bounds  # build and run the protocol bounds tests
 npm run test:mqtt  # build and run the MQTT transport tests
 npm run test:coap-tcp  # build and run the CoAP/TCP transport tests
 npm run test:coap-tcp-large  # build and run the CoAP/TCP transport tests with a large firmware package
+npm run test:coap-tcp-stall  # build and run the CoAP/TCP transport tests with a short response timeout
 npm run test:sample  # build and run the end-to-end sample tests
 npm run test:conformance  # build and run the two-tier conformance harness
 npm run test:conformance:leshan  # run the Leshan tier of the conformance harness

@@ -1037,6 +1037,7 @@ npm run test:coap
 npm run test:coap-override
 npm run test:coap-tcp
 npm run test:coap-tcp-large
+npm run test:coap-tcp-stall
 npm run test:coap-tcp-nosec
 npm run test:dtls
 npm run test:dtls-bootstrap

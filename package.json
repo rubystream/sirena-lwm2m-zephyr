@@ -28,6 +28,7 @@
     "test:coap-tcp": "timeout --foreground 600 docker compose run --rm -T -w /opt/zephyr-workspace zephyr west build -t run -b native_sim /workspace/src/tests/coap-tcp -d /workspace/build/coap-tcp",
     "test:coap-tcp-nosec": "timeout --foreground 600 docker compose run --rm -T -w /opt/zephyr-workspace zephyr west build -t run -b native_sim /workspace/src/tests/coap-tcp -d /workspace/build/coap-tcp-nosec --extra-conf /workspace/src/tests/coap-tcp/prj-nosec.conf",
     "test:coap-tcp-large": "timeout --foreground 600 docker compose run --rm -T -w /opt/zephyr-workspace zephyr west build -t run -b native_sim /workspace/src/tests/coap-tcp -d /workspace/build/coap-tcp-large --extra-conf /workspace/src/tests/coap-tcp/prj-large.conf",
+    "test:coap-tcp-stall": "timeout --foreground 600 docker compose run --rm -T -w /opt/zephyr-workspace zephyr west build -t run -b native_sim /workspace/src/tests/coap-tcp -d /workspace/build/coap-tcp-stall --extra-conf /workspace/src/tests/coap-tcp/prj-stall.conf",
     "test:coap-override": "timeout --foreground 600 docker compose run --rm -T -w /opt/zephyr-workspace zephyr west build -t run -b native_sim /workspace/src/tests/coap -d /workspace/build/coap-override --extra-conf /workspace/src/tests/coap/prj-override.conf",
     "test:dtls": "timeout --foreground 600 docker compose run --rm -T -w /opt/zephyr-workspace zephyr west build -t run -b native_sim /workspace/src/tests/dtls -d /workspace/build/dtls",
     "test:dtls-firmware": "timeout --foreground 600 docker compose run --rm -T -w /opt/zephyr-workspace zephyr west build -t run -b native_sim /workspace/src/tests/dtls -d /workspace/build/dtls-firmware --extra-conf /workspace/src/tests/dtls/prj-firmware.conf",
@@ -49,7 +50,6 @@
     "test:conformance": "sh scripts/test-conformance.sh all",
     "test:conformance:leshan": "sh scripts/test-conformance.sh leshan",
     "test:conformance:sirena": "sh scripts/test-conformance.sh sirena",
-    "test:leshan": "sh scripts/test-conformance.sh leshan",
-    "test:coap-tcp-stall": "timeout --foreground 600 docker compose run --rm -T -w /opt/zephyr-workspace zephyr west build -t run -b native_sim /workspace/src/tests/coap-tcp -d /workspace/build/coap-tcp-stall --extra-conf /workspace/src/tests/coap-tcp/prj-stall.conf"
+    "test:leshan": "sh scripts/test-conformance.sh leshan"
   }
 }

@@ -462,7 +462,7 @@ static void coap_tcp_connection_lost(void)
     payload_received = 0U;
     capability_answered = false;
 #if IS_ENABLED(CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL)
-    (void)sirena_lwm2m_firmware_update_reset();
+    (void)sirena_lwm2m_firmware_update_abort_transfer();
 #endif
     if (registered_locally) {
         want_registration = true;
