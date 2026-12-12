@@ -592,6 +592,21 @@ that the server sees a transition while it runs.
   reaches the client whole. The protocol core stays transport neutral and
   knows nothing of blocks. See [Transport Bindings](transport.md).
 
+### The contract over a TCP binding
+
+Over CoAP/TCP and CoAP/TLS the application sees the same callbacks as over
+the datagram path: `begin` carries the size of the package, `chunk` carries
+the bytes of every piece of it and `complete` fires when the last piece
+arrived. What differs is the shape of the pieces: over a datagram binding
+they are the CoAP blocks of the RFC 7959 transfer, over a TCP binding they
+are the chunks of the frame, `CONFIG_SIRENA_LWM2M_COAP_TCP_BLOCK_SIZE` and
+`CONFIG_SIRENA_LWM2M_COAP_TLS_BLOCK_SIZE` bytes each. The size limit
+`CONFIG_SIRENA_LWM2M_FIRMWARE_PACKAGE_SIZE_MAX` applies the same way, and a
+package that crosses it is refused before the first chunk reaches the
+application. A transfer that stalls or whose connection is cut off ends with
+a failure: the application is told once through the fail callback, the state
+returns to idle and the abandoned package cannot be installed later.
+
 ### What the support does not cover
 
 - No pull mode and no HTTP fetcher. The Package URI is stored and read back

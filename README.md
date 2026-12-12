@@ -156,6 +156,13 @@ of the server. It runs in two tiers: Leshan `2.0.0-M18` verifies the client up
 to LwM2M `1.1`, the version Leshan implements, and `sirena-lwm2m2-server`
 verifies LwM2M `1.2`. See [the conformance guide](docs/conformance.md).
 
+## Roadmap
+
+- The RFC 7959 block-wise transfer of a firmware package over a TCP transport
+  is a separate epic. The large payload path of the TCP bindings carries the
+  package in one frame and streams it out of the socket; a block-wise
+  transport over TCP is not part of this version.
+
 ## Reference
 
 The transport bindings are the CoAP/UDP binding, the CoAP/DTLS binding, the
@@ -172,6 +179,14 @@ transport, and it is push only: the server writes the package and the
 application owns the storage, the validation, the installation and the
 restart. See [Built-in LwM2M Objects](docs/objects.md) for the object, the
 application contract and the bounds.
+
+The CoAP/TCP and the CoAP/TLS bindings carry a firmware package that is
+larger than one frame: the binding reads the header of the frame and streams
+the payload out of the socket to the application in chunks, so that the image
+never reaches the client whole. The binding holds a fixed header buffer and
+one chunk buffer, so raising the announced maximum does not raise the memory
+the binding holds. See [Transport Bindings](docs/transport.md) for the ceiling,
+the chunk size and the refusals.
 
 * [The Zephyr Project. Zephyr](https://github.com/zephyrproject-rtos/zephyr) - a
 new generation, scalable, optimized, secure RTOS for multiple hardware architectures

@@ -607,6 +607,52 @@ every block to the application as it arrives; it owns no image and no flash.
 The protocol core stays transport neutral and knows nothing of blocks: see
 [Protocol Core](protocol.md).
 
+### The large payload path over the TCP bindings
+
+The CoAP/TCP and the CoAP/TLS bindings carry a firmware package that is larger
+than one frame. The binding reads the frame header and its options into a
+fixed buffer, and the payload of a package frame is streamed out of the socket
+to the application in chunks of `CONFIG_SIRENA_LWM2M_COAP_TCP_BLOCK_SIZE` and
+`CONFIG_SIRENA_LWM2M_COAP_TLS_BLOCK_SIZE` (256 bytes by default). The image
+never reaches the client whole.
+
+- The accepted ceiling is `CONFIG_SIRENA_LWM2M_COAP_TCP_MAX_MESSAGE_SIZE` and
+  `CONFIG_SIRENA_LWM2M_COAP_TLS_MAX_MESSAGE_SIZE` (512 bytes by default). The
+  binding announces the value in its capability message and accepts frames up
+  to it. A frame that is larger is refused with `4.13 Request Entity Too
+  Large`, the frame is drained off the socket and the connection stays in
+  sync.
+- The chunk size is the effective block size: the configured value rounded
+  down to a power of two and capped at half of the announced maximum, so that
+  a chunk always fits the receive buffers of the binding.
+- The client answers the write of the package once, with `2.04 Changed`, when
+  the last chunk reached the application.
+- A payload that is larger than the protocol payload limit and that is aimed
+  at a resource other than the package resource is refused with `4.13 Request
+  Entity Too Large`; the client holds no buffer that grows with the payload.
+- A package whose announced size crosses
+  `CONFIG_SIRENA_LWM2M_FIRMWARE_PACKAGE_SIZE_MAX` is refused with `4.13
+  Request Entity Too Large` before the first chunk reaches the application.
+- A transfer that stalls or whose connection is cut off ends with a failure:
+  the application is told once through the fail callback of the Firmware
+  Update object, the state returns to idle and the abandoned package cannot
+  be installed later.
+
+### What the platform has to do
+
+The large payload path needs the server to write the package in one frame over
+its TCP transport and to announce the maximum message size it accepts:
+
+- the server writes the whole package to the package resource `/5/0/0` in one
+  request over its CoAP/TCP or CoAP/TLS transport, without RFC 7959 blocks;
+- the server announces a maximum message size in its capability message that
+  is at least as large as the frame of the package, so that the client does
+  not refuse the frame;
+- the server reads the state of the Firmware Update object and waits for the
+  downloaded state before it executes the installation.
+
+These are requirements on the platform, not work in this repository.
+
 ## MQTT binding
 
 The binding implements the OMA LwM2M 1.2 MQTT transport binding, section 8
