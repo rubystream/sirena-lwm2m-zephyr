@@ -400,6 +400,14 @@ int sirena_lwm2m_coap_tcp_get_location_path(char *buffer, size_t *length);
   `4.13 Request Entity Too Large` as well, unless it carries a firmware
   package. The binding always consumes the frame it received: the refusal
   answers the request, not the frame, so the connection stays in sync.
+- The bounds of a package are checked before the first chunk reaches the
+  application. A package whose announced size crosses
+  `CONFIG_SIRENA_LWM2M_FIRMWARE_PACKAGE_SIZE_MAX` is refused with
+  `4.13 Request Entity Too Large` and the application receives nothing. A
+  transfer that stalls or whose connection is cut off ends with a failure: the
+  application is told once through the fail callback, the state of the
+  Firmware Update object returns to idle and the abandoned package cannot be
+  installed later.
 
 ### Error codes
 
@@ -1059,6 +1067,20 @@ such a server in the clear.
 with the CoAP option length the module sizes itself. `npm run test:coap-override`
 builds the same sources with a larger CoAP option length, to show that an
 application can still raise it.
+
+The CoAP/TCP suite runs a peer that speaks the RFC 8323 framing over a real
+TCP socket in the same process, so the assertions are made on the frames the
+client answered. The suite covers the bounds of a large payload: a frame
+larger than the announced maximum and a payload larger than the protocol
+payload limit are refused with `4.13 Request Entity Too Large` and the
+connection keeps serving the next frame, a package larger than the package
+size limit is refused before the first chunk reaches the application, and a
+transfer that stalls or whose connection is cut off ends with a failure: the
+application is told once through the fail callback and the state of the
+Firmware Update object returns to idle. `npm run test:coap-tcp-large` builds
+the suite with a firmware package larger than one frame, and
+`npm run test:coap-tcp-stall` builds it with a short response timeout, so
+that a stalled transfer ends fast.
 
 The DTLS suite runs a real Zephyr DTLS server socket on 127.0.0.1 in the same
 process and registers against it over DTLS 1.2, so the assertions are made on
