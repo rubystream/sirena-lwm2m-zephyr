@@ -187,9 +187,8 @@ config SIRENA_LWM2M_FIRMWARE_PACKAGE_SIZE_MAX
 	help
 	  Bounds the total number of bytes the client accepts in one
 	  firmware package transfer. The default covers a package larger
-	  than one CoAP/TCP frame in a build that raises
-	  CONFIG_SIRENA_LWM2M_COAP_TCP_MAX_MESSAGE_SIZE; a build that
-	  wants the old bound sets it back. A transfer whose announced size or
+	  than one CoAP/TCP frame; a build that wants the old bound sets
+	  it back. A transfer whose announced size or
 	  whose running total crosses this limit is aborted, the state
 	  returns to idle and the result is set to not enough space.
 

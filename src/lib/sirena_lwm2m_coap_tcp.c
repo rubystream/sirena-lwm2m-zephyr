@@ -1101,7 +1101,9 @@ static void coap_tcp_handle_request(struct sirena_lwm2m_rfc8323_message *message
 
     if (streamed) {
         if (stream.socket_remaining > 0U &&
-            coap_tcp_drain(fd, stream.socket_remaining, deadline) != 0U) {
+            coap_tcp_drain(fd, stream.socket_remaining,
+                           k_uptime_get() +
+                               CONFIG_SIRENA_LWM2M_COAP_TCP_RESPONSE_TIMEOUT_MS) != 0U) {
             stream.failed = true;
         }
 
