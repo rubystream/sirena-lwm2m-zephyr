@@ -1656,6 +1656,14 @@ int sirena_lwm2m_coap_tls_start_engine(void)
     recv_used = 0U;
 
     server = (struct net_sockaddr *)&storage;
+    {
+        const struct net_sockaddr_in *address = (const struct net_sockaddr_in *)server;
+        char hostname[NET_IPV4_ADDR_SIZE];
+
+        (void)net_addr_ntop(NET_AF_INET, &address->sin_addr, hostname, sizeof(hostname));
+        (void)zsock_setsockopt(client_socket, ZSOCK_SOL_TLS, ZSOCK_TLS_HOSTNAME, hostname,
+                              strlen(hostname) + 1U);
+    }
     rc = zsock_connect(client_socket, server, sizeof(struct net_sockaddr_in));
     if (rc != 0) {
         sirena_lwm2m_credentials_release((sec_tag_t)CONFIG_SIRENA_LWM2M_COAP_TLS_SEC_TAG);
