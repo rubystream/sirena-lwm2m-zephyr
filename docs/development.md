@@ -45,7 +45,8 @@ npm run check
 Verify the container can run the pinned Zephyr toolchain:
 
 ```sh
-docker compose run --rm zephyr west --version
+npm run zephyr:up
+docker compose exec zephyr west --version
 ```
 
 Initialize and update the external Zephyr workspace:
@@ -76,6 +77,8 @@ A successful run prints `sirena zephyr smoke ok`.
 | Task | Command |
 | --- | --- |
 | Verify Node.js version | `npm run check` |
+| Start persistent dev container | `npm run zephyr:up` |
+| Stop and remove persistent dev container | `npm run zephyr:down` |
 | Initialize workspace (once or after volume reset) | `npm run init` |
 | Update Zephyr checkout | `npm run update` |
 | Build smoke target | `npm run build` |
@@ -137,10 +140,17 @@ npm run build
 npm run test
 ```
 
-Run arbitrary Zephyr tooling while remaining in Docker:
+Start the persistent dev container once, then run arbitrary Zephyr tooling in it:
 
 ```sh
-docker compose run --rm zephyr west --version
+npm run zephyr:up
+docker compose exec zephyr west --version
+```
+
+Stop the container when it is no longer needed:
+
+```sh
+npm run zephyr:down
 ```
 
 ## Image Pinning
