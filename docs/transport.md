@@ -612,6 +612,14 @@ every block to the application as it arrives; it owns no image and no flash.
 The protocol core stays transport neutral and knows nothing of blocks: see
 [Protocol Core](protocol.md).
 
+The CoAP/UDP and CoAP/DTLS bindings keep the RFC 7959 block-wise reception in
+the CoAP endpoint above, because that path answers per block with `2.31
+Continue`. The CoAP/TCP and CoAP/TLS bindings use the chunked payload form
+of the transport-neutral endpoint instead. Both reach the Firmware Update
+module through the same transfer contract (`start`, `block`, `end`, `fail`),
+so the application sees one interface; the difference is the wire framing,
+not the transfer.
+
 ### The large payload path over the TCP bindings
 
 The CoAP/TCP and the CoAP/TLS bindings carry a firmware package that is larger

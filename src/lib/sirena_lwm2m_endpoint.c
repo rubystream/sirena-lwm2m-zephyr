@@ -71,6 +71,17 @@ uint8_t sirena_lwm2m_endpoint_status_code(enum sirena_lwm2m_status status)
     }
 }
 
+static uint8_t endpoint_firmware_transfer_error_code(int rc)
+{
+    if (rc == -ENOSPC) {
+        return COAP_RESPONSE_CODE_REQUEST_TOO_LARGE;
+    }
+    if (rc == -EBUSY || rc == -EINVAL) {
+        return COAP_RESPONSE_CODE_BAD_REQUEST;
+    }
+    return COAP_RESPONSE_CODE_INTERNAL_ERROR;
+}
+
 static bool endpoint_peer_matches(const struct sirena_lwm2m_endpoint_observer *observer,
                                   const struct sirena_lwm2m_endpoint_request *request)
 {
@@ -311,6 +322,8 @@ int sirena_lwm2m_endpoint_execute(const struct sirena_lwm2m_endpoint_request *re
             bool is_firmware_target = sirena_lwm2m_endpoint_is_firmware_package(request);
 
             if (!is_firmware_target) {
+                static const char reason[] = "no streaming consumer";
+
                 response->code = COAP_RESPONSE_CODE_REQUEST_TOO_LARGE;
                 memcpy(response_payload, reason, sizeof(reason));
                 response->payload = response_payload;
@@ -342,13 +355,7 @@ int sirena_lwm2m_endpoint_execute(const struct sirena_lwm2m_endpoint_request *re
 
                 rc = sirena_lwm2m_firmware_update_transfer_start(chunked_total);
                 if (rc != 0) {
-                    if (rc == -ENOSPC) {
-                        response->code = COAP_RESPONSE_CODE_REQUEST_TOO_LARGE;
-                    } else if (rc == -EBUSY || rc == -EINVAL) {
-                        response->code = COAP_RESPONSE_CODE_BAD_REQUEST;
-                    } else {
-                        response->code = COAP_RESPONSE_CODE_INTERNAL_ERROR;
-                    }
+                    response->code = endpoint_firmware_transfer_error_code(rc);
                     return 0;
                 }
 
@@ -367,13 +374,7 @@ int sirena_lwm2m_endpoint_execute(const struct sirena_lwm2m_endpoint_request *re
 
                     rc = sirena_lwm2m_firmware_update_transfer_block(chunk, got);
                     if (rc != 0) {
-                        if (rc == -ENOSPC) {
-                            response->code = COAP_RESPONSE_CODE_REQUEST_TOO_LARGE;
-                        } else if (rc == -EBUSY || rc == -EINVAL) {
-                            response->code = COAP_RESPONSE_CODE_BAD_REQUEST;
-                        } else {
-                            response->code = COAP_RESPONSE_CODE_INTERNAL_ERROR;
-                        }
+                        response->code = endpoint_firmware_transfer_error_code(rc);
                         return 0;
                     }
 
@@ -386,13 +387,7 @@ int sirena_lwm2m_endpoint_execute(const struct sirena_lwm2m_endpoint_request *re
 
                 rc = sirena_lwm2m_firmware_update_transfer_end();
                 if (rc != 0) {
-                    if (rc == -ENOSPC) {
-                        response->code = COAP_RESPONSE_CODE_REQUEST_TOO_LARGE;
-                    } else if (rc == -EBUSY || rc == -EINVAL) {
-                        response->code = COAP_RESPONSE_CODE_BAD_REQUEST;
-                    } else {
-                        response->code = COAP_RESPONSE_CODE_INTERNAL_ERROR;
-                    }
+                    response->code = endpoint_firmware_transfer_error_code(rc);
                     return 0;
                 }
 
