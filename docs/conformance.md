@@ -122,7 +122,9 @@ view of the server:
 
 The Sirena tier proves one more behaviour, the bootstrap of the client. The
 [bootstrap proof](#the-bootstrap-proof-sirena-tier) names the assertions of
-that proof.
+that proof. It also proves the [firmware update flow](#firmware-update-flow-sirena-tier-only),
+with a package of four bytes and with a package that is larger than the frame
+the default announced maximum accepts.
 
 The client under test asserts the same flow from its own side: it registers,
 it publishes telemetry to an observer, it keeps the value the server wrote and
@@ -312,6 +314,11 @@ proves today.
 
 ## Firmware update flow (Sirena tier only)
 
+The scenario runs over the CoAP/TCP transport of the Sirena tier, so it also
+proves the single-frame CoAP/TCP write without RFC 7959 blocks. The
+large-payload path itself is proven by `npm run test:coap-tcp-large` and
+`npm run test:coap-tls-large`.
+
 The Sirena tier also proves the firmware update flow against the Sirena server:
 
 1. **Idle before write.** The server reads the Firmware Update object (5) state
@@ -333,6 +340,15 @@ The Sirena tier also proves the firmware update flow against the Sirena server:
    scenario relies on the history of the observation.
 7. **Result of the installation.** The server reads the update result and the
    state back and gets the result of the installation and the idle state `0`.
+8. **Package larger than one frame of the default build.** The server writes a
+   second package of `CONFIG_SIRENA_LWM2M_CONFORMANCE_FIRMWARE_PACKAGE_SIZE`
+   bytes (1024 bytes by default), which is larger than the frame the default
+   announced maximum accepts, and the client downloads it over the same
+   connection. The client checks that it received exactly that number of bytes
+   and that the package arrived in more than one chunk, so the run fails when
+   the client reports fewer bytes than the server wrote. The server reads the
+   downloaded state and the result back, checks that the client is still
+   registered and installs the package.
 
 The client receives the package into a bounded buffer, validates it and
 supplies the package name and version it stored. It publishes the state it

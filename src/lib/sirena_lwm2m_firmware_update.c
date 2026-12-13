@@ -88,6 +88,16 @@ int sirena_lwm2m_firmware_update_reset(void)
     return 0;
 }
 
+int sirena_lwm2m_firmware_update_abort_transfer(void)
+{
+    if (!firmware_transfer_in_progress) {
+        return 0;
+    }
+
+    firmware_transfer_abort(SIRENA_LWM2M_FIRMWARE_UPDATE_RESULT_INVALID_PACKAGE);
+    return 0;
+}
+
 int sirena_lwm2m_firmware_update_transfer_start(size_t total_size)
 {
     if (firmware_transfer_in_progress) {

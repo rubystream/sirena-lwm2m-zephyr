@@ -1,0 +1,56 @@
+#ifndef SIRENA_LWM2M_TEST_TLS_MATERIAL_H
+#define SIRENA_LWM2M_TEST_TLS_MATERIAL_H
+
+#include <stdint.h>
+
+static const uint8_t sirena_test_ca_certificate[] =
+    "-----BEGIN CERTIFICATE-----\n"
+    "MIIBeDCCAR6gAwIBAgIUTiKwHfRLum+pM3uX8XN76Q2nfxEwCgYIKoZIzj0EAwIw\n"
+    "FDESMBAGA1UEAwwJMTI3LjAuMC4xMB4XDTI2MTIxMjE1MTMyNFoXDTQ2MTIwNzE1\n"
+    "MTMyNFowFDESMBAGA1UEAwwJMTI3LjAuMC4xMFkwEwYHKoZIzj0CAQYIKoZIzj0D\n"
+    "AQcDQgAE3F7DncZoJtrdK3tZqtqAU51wrQCvtKOBAZwFouB8Ms7qUNYMR2/Tgr6L\n"
+    "eIbk5wEvcEXExCXEoww7+nydOqcbw6NOMEwwHQYDVR0OBBYEFFW9zfEVa0TQBaL0\n"
+    "OqS8efgTzDODMBoGA1UdEQQTMBGCCWxvY2FsaG9zdIcEfwAAATAPBgNVHRMBAf8E\n"
+    "BTADAQH/MAoGCCqGSM49BAMCA0gAMEUCIGsZEKqTyR/zc/OL8+q5F5PXJjvvpt3f\n"
+    "fiRwE8BPloJnAiEAy51pktn/BfXnpug5ZMbXBysNI8c9L9s+86KJ9DxvEV4=\n"
+    "-----END CERTIFICATE-----\n";
+
+static const uint8_t sirena_test_server_certificate[] =
+    "-----BEGIN CERTIFICATE-----\n"
+    "MIIBeDCCAR6gAwIBAgIUTiKwHfRLum+pM3uX8XN76Q2nfxEwCgYIKoZIzj0EAwIw\n"
+    "FDESMBAGA1UEAwwJMTI3LjAuMC4xMB4XDTI2MTIxMjE1MTMyNFoXDTQ2MTIwNzE1\n"
+    "MTMyNFowFDESMBAGA1UEAwwJMTI3LjAuMC4xMFkwEwYHKoZIzj0CAQYIKoZIzj0D\n"
+    "AQcDQgAE3F7DncZoJtrdK3tZqtqAU51wrQCvtKOBAZwFouB8Ms7qUNYMR2/Tgr6L\n"
+    "eIbk5wEvcEXExCXEoww7+nydOqcbw6NOMEwwHQYDVR0OBBYEFFW9zfEVa0TQBaL0\n"
+    "OqS8efgTzDODMBoGA1UdEQQTMBGCCWxvY2FsaG9zdIcEfwAAATAPBgNVHRMBAf8E\n"
+    "BTADAQH/MAoGCCqGSM49BAMCA0gAMEUCIGsZEKqTyR/zc/OL8+q5F5PXJjvvpt3f\n"
+    "fiRwE8BPloJnAiEAy51pktn/BfXnpug5ZMbXBysNI8c9L9s+86KJ9DxvEV4=\n"
+    "-----END CERTIFICATE-----\n";
+
+static const uint8_t sirena_test_server_key[] =
+    "-----BEGIN PRIVATE KEY-----\n"
+    "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgrgU+mb1MnWyV7G5j\n"
+    "e+HozL2YZj/v2HTvisd1wx+mVLmhRANCAATcXsOdxmgm2t0re1mq2oBTnXCtAK+0\n"
+    "o4EBnAWi4HwyzupQ1gxHb9OCvot4huTnAS9wRcTEJcSjDDv6fJ06pxvD\n"
+    "-----END PRIVATE KEY-----\n";
+
+static const uint8_t sirena_test_client_certificate[] =
+    "-----BEGIN CERTIFICATE-----\n"
+    "MIIBeDCCAR6gAwIBAgIUTiKwHfRLum+pM3uX8XN76Q2nfxEwCgYIKoZIzj0EAwIw\n"
+    "FDESMBAGA1UEAwwJMTI3LjAuMC4xMB4XDTI2MTIxMjE1MTMyNFoXDTQ2MTIwNzE1\n"
+    "MTMyNFowFDESMBAGA1UEAwwJMTI3LjAuMC4xMFkwEwYHKoZIzj0CAQYIKoZIzj0D\n"
+    "AQcDQgAE3F7DncZoJtrdK3tZqtqAU51wrQCvtKOBAZwFouB8Ms7qUNYMR2/Tgr6L\n"
+    "eIbk5wEvcEXExCXEoww7+nydOqcbw6NOMEwwHQYDVR0OBBYEFFW9zfEVa0TQBaL0\n"
+    "OqS8efgTzDODMBoGA1UdEQQTMBGCCWxvY2FsaG9zdIcEfwAAATAPBgNVHRMBAf8E\n"
+    "BTADAQH/MAoGCCqGSM49BAMCA0gAMEUCIGsZEKqTyR/zc/OL8+q5F5PXJjvvpt3f\n"
+    "fiRwE8BPloJnAiEAy51pktn/BfXnpug5ZMbXBysNI8c9L9s+86KJ9DxvEV4=\n"
+    "-----END CERTIFICATE-----\n";
+
+static const uint8_t sirena_test_client_key[] =
+    "-----BEGIN PRIVATE KEY-----\n"
+    "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgrgU+mb1MnWyV7G5j\n"
+    "e+HozL2YZj/v2HTvisd1wx+mVLmhRANCAATcXsOdxmgm2t0re1mq2oBTnXCtAK+0\n"
+    "o4EBnAWi4HwyzupQ1gxHb9OCvot4huTnAS9wRcTEJcSjDDv6fJ06pxvD\n"
+    "-----END PRIVATE KEY-----\n";
+
+#endif

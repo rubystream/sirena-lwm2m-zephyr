@@ -19,9 +19,10 @@
 /**
  * Kconfig symbol: SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL
  *
- * Default n, depends on SIRENA_LWM2M_TRANSPORT_COAP || SIRENA_LWM2M_TRANSPORT_DTLS.
+ * Default n, depends on SIRENA_LWM2M_TRANSPORT_COAP || SIRENA_LWM2M_TRANSPORT_DTLS ||
+ * SIRENA_LWM2M_TRANSPORT_COAP_TCP or SIRENA_LWM2M_TRANSPORT_COAP_TLS.
  * The module is compiled and the object is registered only when it is enabled.
- * The object belongs to the CoAP and DTLS bindings; the MQTT registration
+ * The object belongs to the CoAP, DTLS, CoAP/TCP and CoAP/TLS bindings; the MQTT registration
  * payload never advertises it.
  */
 
@@ -153,6 +154,14 @@ int sirena_lwm2m_firmware_update_report_result(enum sirena_lwm2m_firmware_update
 int sirena_lwm2m_firmware_update_reset(void);
 
 /**
+ * Aborts a transfer that is in flight: fires the fail callback once, returns
+ * the state to idle and clears the transfer bookkeeping. A completed package
+ * and its Update Result are left untouched. Does nothing when no transfer is
+ * in flight.
+ */
+int sirena_lwm2m_firmware_update_abort_transfer(void);
+
+/**
  * Multi-block transfer API driven by the CoAP endpoint. The module never
  * stores the image: it hands every block to the application as it arrives.
  *
@@ -175,7 +184,7 @@ int sirena_lwm2m_firmware_update_reset(void);
  * A single-message write of resource 0 is start -> block (more = false)
  * -> end.
  *
- * Size cap: CONFIG_SIRENA_LWM2M_FIRMWARE_PACKAGE_SIZE_MAX (default 256).
+ * Size cap: CONFIG_SIRENA_LWM2M_FIRMWARE_PACKAGE_SIZE_MAX (default 4096).
  */
 int sirena_lwm2m_firmware_update_transfer_start(size_t total_size);
 int sirena_lwm2m_firmware_update_transfer_block(const void *data, size_t length);
