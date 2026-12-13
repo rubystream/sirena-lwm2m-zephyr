@@ -313,8 +313,9 @@ proves today.
 ## Firmware update flow (Sirena tier only)
 
 The scenario runs over the CoAP/TCP transport of the Sirena tier, so it also
-proves the TCP large-payload path: the server writes the package in one frame
-over `coap+tcp://` without RFC 7959 blocks and the client streams it in chunks.
+proves the single-frame CoAP/TCP write without RFC 7959 blocks. The
+large-payload path itself is proven by `npm run test:coap-tcp-large` and
+`npm run test:coap-tls-large`.
 
 The Sirena tier also proves the firmware update flow against the Sirena server:
 

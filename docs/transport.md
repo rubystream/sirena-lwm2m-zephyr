@@ -1,7 +1,7 @@
 # Transport Bindings
 
 The transport layer connects the LwM2M client core to a server. It is split in
-twelve parts:
+thirteen parts:
 
 | Part | Header | Implementation |
 | --- | --- | --- |
@@ -34,8 +34,9 @@ the path handling is therefore made once.
 
 The two CoAP/UDP and CoAP/DTLS bindings share one CoAP endpoint, which owns the
 socket of the transport. The CoAP/TCP binding has its own framing and its own
-socket, because RFC 8323 frames a byte stream and not a datagram. All three
-framings feed one shared request path, which answers the requests of the server
+socket, because RFC 8323 frames a byte stream and not a datagram; the CoAP/TLS
+binding reuses that framing. All four framings
+feed one shared request path, which answers the requests of the server
 with the same status codes. Zephyr's CoAP client cannot be used for that: it is
 response only. It
 dispatches an incoming datagram by the token of a request the client itself
