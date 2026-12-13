@@ -96,7 +96,8 @@ devices by default.
 Bring up the dev container:
 
 ```sh
-docker compose run --rm zephyr west --version
+npm run zephyr:up
+docker compose exec zephyr west --version
 ```
 
 Source is mounted from the repository root into `/workspace`; a named
