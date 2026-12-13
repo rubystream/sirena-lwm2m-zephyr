@@ -613,8 +613,8 @@ abandoned package cannot be installed later.
 
 - No pull mode and no HTTP fetcher. The Package URI is stored and read back
   only.
-- No firmware over MQTT. The Firmware Update object belongs to the CoAP, DTLS
-  and CoAP/TCP bindings and the MQTT registration payload never advertises it.
+- No firmware over MQTT. The Firmware Update object belongs to the CoAP, DTLS,
+  CoAP/TCP and CoAP/TLS bindings and the MQTT registration payload never advertises it.
   The MQTT binding has no block-wise transfer of large payloads at all.
 - No flash access in the module, no image storage and no reboot. The
   application owns the bytes, the storage, the validation, the installation and
@@ -660,7 +660,7 @@ the announced LwM2M version come from Kconfig:
 | `CONFIG_SIRENA_LWM2M_SERVER_STRING_MAX` | Server-side strings such as the binding | 32 |
 | `CONFIG_SIRENA_LWM2M_DEVICE_STRING_MAX` | Device metadata strings | 32 |
 | `CONFIG_SIRENA_LWM2M_LWM2M_VERSION` | The LwM2M version the client announces in the registration | 1.2 |
-| `CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL` | Enables the Firmware Update object (5) and its registration. It depends on `CONFIG_SIRENA_LWM2M_TRANSPORT_COAP`, `CONFIG_SIRENA_LWM2M_TRANSPORT_DTLS` or `CONFIG_SIRENA_LWM2M_TRANSPORT_COAP_TCP`. | `n` |
+| `CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL` | Enables the Firmware Update object (5) and its registration. It depends on `CONFIG_SIRENA_LWM2M_TRANSPORT_COAP`, `CONFIG_SIRENA_LWM2M_TRANSPORT_DTLS`, `CONFIG_SIRENA_LWM2M_TRANSPORT_COAP_TCP` or `CONFIG_SIRENA_LWM2M_TRANSPORT_COAP_TLS`. | `n` |
 | `CONFIG_SIRENA_LWM2M_FIRMWARE_PACKAGE_URI_MAX` | Buffer that holds the stored package URI | 32 |
 | `CONFIG_SIRENA_LWM2M_FIRMWARE_PACKAGE_NAME_MAX` | Buffer that holds the package name the application supplies | 32 |
 | `CONFIG_SIRENA_LWM2M_FIRMWARE_PACKAGE_VERSION_MAX` | Buffer that holds the package version the application supplies | 32 |

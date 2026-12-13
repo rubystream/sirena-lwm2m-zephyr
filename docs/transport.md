@@ -10,6 +10,7 @@ twelve parts:
 | CoAP/UDP binding | `src/include/sirena/lwm2m/coap.h` | `src/lib/sirena_lwm2m_coap.c` |
 | CoAP/DTLS binding | `src/include/sirena/lwm2m/dtls.h` | `src/lib/sirena_lwm2m_dtls.c` |
 | CoAP/TCP binding | `src/include/sirena/lwm2m/coap_tcp.h` | `src/lib/sirena_lwm2m_coap_tcp.c` |
+| CoAP/TLS binding | `src/include/sirena/lwm2m/coap_tls.h` | `src/lib/sirena_lwm2m_coap_tls.c` |
 | RFC 8323 frame codec | `src/lib/sirena_lwm2m_rfc8323.h` | `src/lib/sirena_lwm2m_rfc8323.c` |
 | MQTT binding | `src/include/sirena/lwm2m/mqtt.h` | `src/lib/sirena_lwm2m_mqtt.c` |
 | Shared exchange | `src/lib/sirena_lwm2m_exchange.h` | `src/lib/sirena_lwm2m_exchange.c` |
@@ -110,6 +111,7 @@ completion.
 | `mqtts://` | 0, Pre-Shared Key | MQTT | The MQTT binding starts and protects the connection with TLS. |
 | `coap://` | 3, NoSec | CoAP/UDP | The plaintext binding starts, but only when the noSec development gate is open. |
 | `coap+tcp://` | 3, NoSec | CoAP/TCP | The RFC 8323 TCP binding, off by default. |
+| `coaps+tcp://` | 2, Certificate | CoAP/TLS | The CoAP/TLS binding starts. |
 | `mqtt://` | 3, NoSec | MQTT | The MQTT binding starts, but only when the noSec development gate is open. |
 | `coap://` | 0, Pre-Shared Key | none | `-EINVAL`, a pre-shared key server needs the secure scheme. |
 | `coaps://` | 3, NoSec | none | `-EINVAL`, a noSec server has no secure transport. |
@@ -152,6 +154,8 @@ The operations of the engine are the transport operations:
 | `SIRENA_LWM2M_ENGINE_OPERATION_STOP_DTLS` | Stop the secure binding. |
 | `SIRENA_LWM2M_ENGINE_OPERATION_START_COAP_TCP` | Start the RFC 8323 TCP binding. |
 | `SIRENA_LWM2M_ENGINE_OPERATION_STOP_COAP_TCP` | Stop the RFC 8323 TCP binding. |
+| `SIRENA_LWM2M_ENGINE_OPERATION_START_COAP_TLS` | Start the CoAP/TLS binding. |
+| `SIRENA_LWM2M_ENGINE_OPERATION_STOP_COAP_TLS` | Stop the CoAP/TLS binding. |
 | `SIRENA_LWM2M_ENGINE_OPERATION_START_MQTT` | Start the MQTT binding. |
 | `SIRENA_LWM2M_ENGINE_OPERATION_STOP_MQTT` | Stop the MQTT binding. |
 | `SIRENA_LWM2M_ENGINE_OPERATION_REGISTER` | Register with the server. |
@@ -593,7 +597,7 @@ A failed handshake sends no request: the server never sees the registration.
 ## Firmware packages and block-wise reception
 
 When `CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL` is enabled, the
-Firmware Update object belongs to the CoAP, DTLS and CoAP/TCP bindings: the MQTT
+Firmware Update object belongs to the CoAP, DTLS, CoAP/TCP and CoAP/TLS bindings: the MQTT
 registration payload never advertises it.
 
 The block-wise reception of a firmware package lives in the CoAP endpoint,
@@ -610,7 +614,8 @@ The protocol core stays transport neutral and knows nothing of blocks: see
 ### The large payload path over the TCP bindings
 
 The CoAP/TCP and the CoAP/TLS bindings carry a firmware package that is larger
-than the frame the default announced maximum accepts. The binding reads the
+than the protocol payload limit, provided the announced maximum is raised to
+cover the frame. The binding reads the
 frame header and its options into a fixed buffer, and the payload of a package
 frame is streamed out of the socket to the application in chunks of
 `CONFIG_SIRENA_LWM2M_COAP_TCP_BLOCK_SIZE` and
@@ -1060,6 +1065,13 @@ the attempts are exhausted, the call reports the error of the last attempt.
 | `CONFIG_SIRENA_LWM2M_COAP_TCP_RESPONSE_TIMEOUT_MS` | Time the TCP binding waits for a server response. | 10000 |
 | `CONFIG_SIRENA_LWM2M_COAP_TCP_PATH_MAX` | Length of the request path the TCP binding builds. | 128 |
 | `CONFIG_SIRENA_LWM2M_COAP_TCP_OPTION_VALUE_MAX` | Length of a Uri-Path segment and of a Uri-Query parameter of the TCP binding. | 64 |
+| `CONFIG_SIRENA_LWM2M_TRANSPORT_COAP_TLS` | Enables the CoAP/TLS binding of RFC 8323 over TLS. It depends on `CONFIG_NET_SOCKETS`, `CONFIG_NET_TCP`, `CONFIG_MBEDTLS` and `CONFIG_NET_SOCKETS_SOCKOPT_TLS`. | `n` |
+| `CONFIG_SIRENA_LWM2M_COAP_TLS_MAX_MESSAGE_SIZE` | Maximum size of a CoAP message the TLS binding accepts and the value it announces in its capability message. | 512 |
+| `CONFIG_SIRENA_LWM2M_COAP_TLS_BLOCK_SIZE` | Chunk size the TLS binding hands to the application while it receives a firmware package. | 256 |
+| `CONFIG_SIRENA_LWM2M_COAP_TLS_RESPONSE_TIMEOUT_MS` | Time the TLS binding waits for a server response. | 10000 |
+| `CONFIG_SIRENA_LWM2M_COAP_TLS_PATH_MAX` | Length of the request path the TLS binding builds. | 128 |
+| `CONFIG_SIRENA_LWM2M_COAP_TLS_OPTION_VALUE_MAX` | Length of a Uri-Path segment and of a Uri-Query parameter of the TLS binding. | 64 |
+| `CONFIG_SIRENA_LWM2M_COAP_TLS_SEC_TAG` | Secure tag under which the TLS binding registers the credentials. | 3 |
 | `CONFIG_SIRENA_LWM2M_TRANSPORT_NOSEC` | Allows a server that uses the NoSec security mode. It is for development and testing only. | `n` |
 | `CONFIG_SIRENA_LWM2M_PSK_IDENTITY_MAX` | Maximum size of the PSK identity. | 128 |
 | `CONFIG_SIRENA_LWM2M_PSK_KEY_MAX` | Maximum size of the PSK key. | 64 |

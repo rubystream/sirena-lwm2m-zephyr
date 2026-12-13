@@ -175,14 +175,15 @@ CoAP/TCP and the CoAP/TLS bindings are off by default: they are enabled with
 their configuration.
 
 The client carries the optional Firmware Update object (5). It is enabled with
-`CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL` on a CoAP, DTLS or CoAP/TCP
-transport, and it is push only: the server writes the package and the
+`CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL` on a CoAP, DTLS, CoAP/TCP
+or CoAP/TLS transport, and it is push only: the server writes the package and the
 application owns the storage, the validation, the installation and the
 restart. See [Built-in LwM2M Objects](docs/objects.md) for the object, the
 application contract and the bounds.
 
 The CoAP/TCP and the CoAP/TLS bindings carry a firmware package that is
-larger than the frame the default announced maximum accepts: the binding
+larger than the protocol payload limit, provided the announced maximum is
+raised to cover the frame. The binding
 reads the header of the frame and streams the payload out of the socket to
 the application in chunks, so that the image never reaches the client whole. The binding holds a fixed header buffer and
 one chunk buffer, so raising the announced maximum does not raise the memory

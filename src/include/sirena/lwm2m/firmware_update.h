@@ -20,9 +20,9 @@
  * Kconfig symbol: SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL
  *
  * Default n, depends on SIRENA_LWM2M_TRANSPORT_COAP || SIRENA_LWM2M_TRANSPORT_DTLS ||
- * SIRENA_LWM2M_TRANSPORT_COAP_TCP.
+ * SIRENA_LWM2M_TRANSPORT_COAP_TCP or SIRENA_LWM2M_TRANSPORT_COAP_TLS.
  * The module is compiled and the object is registered only when it is enabled.
- * The object belongs to the CoAP, DTLS and CoAP/TCP bindings; the MQTT registration
+ * The object belongs to the CoAP, DTLS, CoAP/TCP and CoAP/TLS bindings; the MQTT registration
  * payload never advertises it.
  */
 
