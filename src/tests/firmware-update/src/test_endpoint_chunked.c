@@ -28,7 +28,7 @@ ZTEST(endpoint_chunked, test_success_delivers_bytes)
     const char *data = "hello";
     uint16_t path[3] = {5U, 0U, 0U};
 
-    request.code = 3U; /* CoAP PUT */
+    request.code = 3U;
     request.path[0] = path[0];
     request.path[1] = path[1];
     request.path[2] = path[2];
@@ -38,7 +38,7 @@ ZTEST(endpoint_chunked, test_success_delivers_bytes)
     request.payload_reader_context = (void *)data;
 
     zassert_equal(sirena_lwm2m_endpoint_execute(&request, &response), 0);
-    zassert_equal(response.code, 0x44); /* 2.04 Changed */
+    zassert_equal(response.code, 0x44);
 }
 
 ZTEST(endpoint_chunked, test_non_firmware_refused)
@@ -57,7 +57,7 @@ ZTEST(endpoint_chunked, test_non_firmware_refused)
     request.payload_reader_context = (void *)data;
 
     zassert_equal(sirena_lwm2m_endpoint_execute(&request, &response), 0);
-    zassert_equal(response.code, 0x80); /* 4.00 Bad Request */
+    zassert_equal(response.code, COAP_RESPONSE_CODE_REQUEST_TOO_LARGE);
 }
 
 ZTEST_SUITE(endpoint_chunked, NULL, NULL, setup, NULL, NULL);

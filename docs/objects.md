@@ -390,9 +390,11 @@ The Firmware Update object (OMNA id 5) is opt-in. It is compiled and
 registered only when `CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL` is
 enabled, which requires a CoAP-style transport
 (`CONFIG_SIRENA_LWM2M_TRANSPORT_COAP`,
-`CONFIG_SIRENA_LWM2M_TRANSPORT_DTLS` or
-`CONFIG_SIRENA_LWM2M_TRANSPORT_COAP_TCP`). The object belongs to the CoAP,
-DTLS and CoAP/TCP bindings: the MQTT registration payload never advertises it. The public
+`CONFIG_SIRENA_LWM2M_TRANSPORT_DTLS`,
+`CONFIG_SIRENA_LWM2M_TRANSPORT_COAP_TCP` or
+`CONFIG_SIRENA_LWM2M_TRANSPORT_COAP_TLS`). The object belongs to the CoAP,
+DTLS, CoAP/TCP and CoAP/TLS bindings: the MQTT registration payload never
+advertises it. The public
 header is
 `src/include/sirena/lwm2m/firmware_update.h` and the implementation is
 `src/lib/sirena_lwm2m_firmware_update.c`.

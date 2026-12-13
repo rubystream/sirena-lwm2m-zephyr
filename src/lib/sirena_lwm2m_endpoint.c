@@ -311,9 +311,7 @@ int sirena_lwm2m_endpoint_execute(const struct sirena_lwm2m_endpoint_request *re
             bool is_firmware_target = sirena_lwm2m_endpoint_is_firmware_package(request);
 
             if (!is_firmware_target) {
-                static const char reason[] = "no streaming consumer";
-
-                response->code = COAP_RESPONSE_CODE_BAD_REQUEST;
+                response->code = COAP_RESPONSE_CODE_REQUEST_TOO_LARGE;
                 memcpy(response_payload, reason, sizeof(reason));
                 response->payload = response_payload;
                 response->payload_length = sizeof(reason) - 1U;
