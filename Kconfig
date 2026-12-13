@@ -89,7 +89,7 @@ config SIRENA_LWM2M_OBJECT_DEVICE_OPTIONAL
 config SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL
 	bool "Enable Firmware Update object (5)"
 	default n
-	depends on SIRENA_LWM2M_TRANSPORT_COAP || SIRENA_LWM2M_TRANSPORT_DTLS || SIRENA_LWM2M_TRANSPORT_COAP_TCP
+	depends on SIRENA_LWM2M_TRANSPORT_COAP || SIRENA_LWM2M_TRANSPORT_DTLS || SIRENA_LWM2M_TRANSPORT_COAP_TCP || SIRENA_LWM2M_TRANSPORT_COAP_TLS
 	help
 	  Enables the optional LwM2M Firmware Update object. The client
 	  carries the object and forwards a server-written package to the

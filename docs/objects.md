@@ -592,12 +592,29 @@ that the server sees a transition while it runs.
   reaches the client whole. The protocol core stays transport neutral and
   knows nothing of blocks. See [Transport Bindings](transport.md).
 
+### The contract over a TCP binding
+
+Over CoAP/TCP and CoAP/TLS the application sees the same callbacks as over
+the datagram path: `begin` carries the size of the package, `chunk` carries
+the bytes of every piece of it and `complete` fires when the last piece
+arrived. What differs is the shape of the pieces: over a datagram binding
+they are the CoAP blocks of the RFC 7959 transfer, over a TCP binding they
+are the chunks of the frame, the effective block size of the binding. The size
+limit `CONFIG_SIRENA_LWM2M_FIRMWARE_PACKAGE_SIZE_MAX` applies the same way,
+and a package that crosses it is refused before the first chunk reaches the
+application; the datagram path answers that refusal with `4.00 Bad Request`
+in a single message and with `4.13 Request Entity Too Large` in a block, the
+TCP path answers it with `4.13 Request Entity Too Large`. A transfer that
+stalls or whose connection is cut off ends with a failure: the application is
+told once through the fail callback, the state returns to idle and the
+abandoned package cannot be installed later.
+
 ### What the support does not cover
 
 - No pull mode and no HTTP fetcher. The Package URI is stored and read back
   only.
-- No firmware over MQTT. The Firmware Update object belongs to the CoAP, DTLS
-  and CoAP/TCP bindings and the MQTT registration payload never advertises it.
+- No firmware over MQTT. The Firmware Update object belongs to the CoAP, DTLS,
+  CoAP/TCP and CoAP/TLS bindings and the MQTT registration payload never advertises it.
   The MQTT binding has no block-wise transfer of large payloads at all.
 - No flash access in the module, no image storage and no reboot. The
   application owns the bytes, the storage, the validation, the installation and
@@ -643,7 +660,7 @@ the announced LwM2M version come from Kconfig:
 | `CONFIG_SIRENA_LWM2M_SERVER_STRING_MAX` | Server-side strings such as the binding | 32 |
 | `CONFIG_SIRENA_LWM2M_DEVICE_STRING_MAX` | Device metadata strings | 32 |
 | `CONFIG_SIRENA_LWM2M_LWM2M_VERSION` | The LwM2M version the client announces in the registration | 1.2 |
-| `CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL` | Enables the Firmware Update object (5) and its registration. It depends on `CONFIG_SIRENA_LWM2M_TRANSPORT_COAP`, `CONFIG_SIRENA_LWM2M_TRANSPORT_DTLS` or `CONFIG_SIRENA_LWM2M_TRANSPORT_COAP_TCP`. | `n` |
+| `CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL` | Enables the Firmware Update object (5) and its registration. It depends on `CONFIG_SIRENA_LWM2M_TRANSPORT_COAP`, `CONFIG_SIRENA_LWM2M_TRANSPORT_DTLS`, `CONFIG_SIRENA_LWM2M_TRANSPORT_COAP_TCP` or `CONFIG_SIRENA_LWM2M_TRANSPORT_COAP_TLS`. | `n` |
 | `CONFIG_SIRENA_LWM2M_FIRMWARE_PACKAGE_URI_MAX` | Buffer that holds the stored package URI | 32 |
 | `CONFIG_SIRENA_LWM2M_FIRMWARE_PACKAGE_NAME_MAX` | Buffer that holds the package name the application supplies | 32 |
 | `CONFIG_SIRENA_LWM2M_FIRMWARE_PACKAGE_VERSION_MAX` | Buffer that holds the package version the application supplies | 32 |

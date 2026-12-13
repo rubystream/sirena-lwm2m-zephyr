@@ -156,22 +156,39 @@ of the server. It runs in two tiers: Leshan `2.0.0-M18` verifies the client up
 to LwM2M `1.1`, the version Leshan implements, and `sirena-lwm2m2-server`
 verifies LwM2M `1.2`. See [the conformance guide](docs/conformance.md).
 
+## Roadmap
+
+- The RFC 7959 block-wise transfer of a firmware package over a TCP transport
+  is a separate epic. The large payload path of the TCP bindings carries the
+  package in one frame and streams it out of the socket; a block-wise
+  transport over TCP is not part of this version.
+
 ## Reference
 
 The transport bindings are the CoAP/UDP binding, the CoAP/DTLS binding, the
-MQTT binding and the CoAP/TCP binding of RFC 8323. The CoAP/TCP binding is
-off by default: it is enabled with
-`CONFIG_SIRENA_LWM2M_TRANSPORT_COAP_TCP` and it is selected by the
-`coap+tcp://` scheme of the server URI. See
+MQTT binding, the CoAP/TCP binding of RFC 8323 and the CoAP/TLS binding. The
+CoAP/TCP and the CoAP/TLS bindings are off by default: they are enabled with
+`CONFIG_SIRENA_LWM2M_TRANSPORT_COAP_TCP` and
+`CONFIG_SIRENA_LWM2M_TRANSPORT_COAP_TLS`, and they are selected by the
+`coap+tcp://` and the `coaps+tcp://` schemes of the server URI. See
 [Transport Bindings](docs/transport.md) for the bindings, their lifecycle and
 their configuration.
 
 The client carries the optional Firmware Update object (5). It is enabled with
-`CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL` on a CoAP, DTLS or CoAP/TCP
-transport, and it is push only: the server writes the package and the
+`CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL` on a CoAP, DTLS, CoAP/TCP
+or CoAP/TLS transport, and it is push only: the server writes the package and the
 application owns the storage, the validation, the installation and the
 restart. See [Built-in LwM2M Objects](docs/objects.md) for the object, the
 application contract and the bounds.
+
+The CoAP/TCP and the CoAP/TLS bindings carry a firmware package that is
+larger than the protocol payload limit, provided the announced maximum is
+raised to cover the frame. The binding
+reads the header of the frame and streams the payload out of the socket to
+the application in chunks, so that the image never reaches the client whole. The binding holds a fixed header buffer and
+one chunk buffer, so raising the announced maximum does not raise the memory
+the binding holds. See [Transport Bindings](docs/transport.md) for the ceiling,
+the chunk size and the refusals.
 
 * [The Zephyr Project. Zephyr](https://github.com/zephyrproject-rtos/zephyr) - a
 new generation, scalable, optimized, secure RTOS for multiple hardware architectures
