@@ -4,6 +4,7 @@
 #include <sirena/lwm2m/firmware_update.h>
 #include <sirena_lwm2m_endpoint.h>
 #include <string.h>
+#include <zephyr/net/coap.h>
 
 static size_t fake_reader(void *context, void *buffer, size_t size)
 {

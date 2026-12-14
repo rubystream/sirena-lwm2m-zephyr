@@ -1,0 +1,176 @@
+#include <zephyr/ztest.h>
+#include <sirena/lwm2m/object_registry.h>
+#include <sirena/lwm2m/objects.h>
+#include <sirena/lwm2m/firmware_update.h>
+#include <sirena_lwm2m_endpoint.h>
+#include <zephyr/net/coap.h>
+#include <string.h>
+
+static struct sirena_lwm2m_firmware_update_callbacks firmware_callbacks;
+
+static char received_buffer[256];
+static size_t received_length;
+static size_t begin_total;
+static int complete_calls;
+static int fail_calls;
+
+static void begin_cb(size_t total_size, void *user_data)
+{
+    ARG_UNUSED(user_data);
+    begin_total = total_size;
+}
+
+static void chunk_cb(const void *data, size_t length, void *user_data)
+{
+    ARG_UNUSED(user_data);
+    memcpy(received_buffer + received_length, data, length);
+    received_length += length;
+}
+
+static void complete_cb(void *user_data)
+{
+    ARG_UNUSED(user_data);
+    complete_calls++;
+}
+
+static void fail_cb(enum sirena_lwm2m_firmware_update_result result, void *user_data)
+{
+    ARG_UNUSED(result);
+    ARG_UNUSED(user_data);
+    fail_calls++;
+}
+
+static void setup(void *fixture)
+{
+    ARG_UNUSED(fixture);
+
+    zassert_equal(sirena_lwm2m_registry_init(), 0);
+    zassert_equal(sirena_lwm2m_objects_init(), 0);
+    (void)sirena_lwm2m_firmware_update_reset();
+    sirena_lwm2m_endpoint_blocks_reset();
+
+    memset(received_buffer, 0, sizeof(received_buffer));
+    received_length = 0U;
+    begin_total = 0U;
+    complete_calls = 0;
+    fail_calls = 0;
+
+    memset(&firmware_callbacks, 0, sizeof(firmware_callbacks));
+    firmware_callbacks.begin = begin_cb;
+    firmware_callbacks.chunk = chunk_cb;
+    firmware_callbacks.complete = complete_cb;
+    firmware_callbacks.fail = fail_cb;
+    zassert_equal(sirena_lwm2m_firmware_update_register(&firmware_callbacks, NULL), 0);
+}
+
+static void send_block(uint32_t number, bool more, const void *payload, size_t payload_length,
+                       uint32_t total, size_t size, size_t limit, size_t ceiling,
+                       struct sirena_lwm2m_endpoint_response *response)
+{
+    struct sirena_lwm2m_endpoint_request request = {0};
+
+    request.code = 3U;
+    request.path[0] = 5U;
+    request.path[1] = 0U;
+    request.path[2] = 0U;
+    request.path_count = 3U;
+    request.payload = payload;
+    request.payload_length = payload_length;
+    request.payload_total_length = total;
+    request.block_present = true;
+    request.block_number = number;
+    request.block_more = more;
+    request.block_size = size;
+    request.block_limit = limit;
+    request.block_ceiling = ceiling;
+
+    zassert_equal(sirena_lwm2m_endpoint_execute(&request, response), 0);
+}
+
+ZTEST(endpoint_block, test_in_order)
+{
+    struct sirena_lwm2m_endpoint_response response = {0};
+    const unsigned char b0[] = "aaaa";
+    const unsigned char b1[] = "bbbb";
+    const unsigned char b2[] = "cccc";
+    const unsigned char b3[] = "dd";
+
+    send_block(0U, true, b0, 4U, 14U, 32U, 64U, 256U, &response);
+    zassert_equal(response.code, COAP_RESPONSE_CODE_CONTINUE);
+    zassert_true(response.block_present);
+
+    send_block(1U, true, b1, 4U, 14U, 32U, 64U, 256U, &response);
+    zassert_equal(response.code, COAP_RESPONSE_CODE_CONTINUE);
+
+    send_block(2U, true, b2, 4U, 14U, 32U, 64U, 256U, &response);
+    zassert_equal(response.code, COAP_RESPONSE_CODE_CONTINUE);
+
+    send_block(3U, false, b3, 2U, 14U, 32U, 64U, 256U, &response);
+    zassert_equal(response.code, COAP_RESPONSE_CODE_CHANGED);
+    zassert_equal(complete_calls, 1);
+    zassert_equal(received_length, 14U);
+    zassert_mem_equal(received_buffer, "aaaabbbbccccdd", 14U);
+    zassert_equal(begin_total, 14U);
+}
+
+ZTEST(endpoint_block, test_bad_sequence)
+{
+    struct sirena_lwm2m_endpoint_response response = {0};
+    const unsigned char b0[] = "aaaa";
+    const unsigned char b2[] = "cccc";
+
+    send_block(2U, true, b2, 4U, 8U, 32U, 64U, 256U, &response);
+    zassert_equal(response.code, COAP_RESPONSE_CODE_BAD_REQUEST);
+    zassert_false(response.block_present);
+
+    send_block(0U, false, b0, 4U, 4U, 32U, 64U, 256U, &response);
+    zassert_equal(response.code, COAP_RESPONSE_CODE_CHANGED);
+
+    send_block(1U, true, b2, 4U, 8U, 32U, 64U, 256U, &response);
+    zassert_equal(response.code, COAP_RESPONSE_CODE_BAD_REQUEST);
+
+    send_block(0U, false, b0, 4U, 4U, 32U, 64U, 256U, &response);
+    zassert_equal(response.code, COAP_RESPONSE_CODE_CHANGED);
+}
+
+ZTEST(endpoint_block, test_first_not_zero)
+{
+    struct sirena_lwm2m_endpoint_response response = {0};
+    const unsigned char b0[] = "aaaa";
+
+    send_block(1U, false, b0, 4U, 4U, 32U, 64U, 256U, &response);
+    zassert_equal(response.code, COAP_RESPONSE_CODE_BAD_REQUEST);
+
+    send_block(0U, false, b0, 4U, 4U, 32U, 64U, 256U, &response);
+    zassert_equal(response.code, COAP_RESPONSE_CODE_CHANGED);
+}
+
+ZTEST(endpoint_block, test_oversized_block)
+{
+    struct sirena_lwm2m_endpoint_response response = {0};
+    const unsigned char b0[] = "aaaa";
+
+    send_block(0U, false, b0, 4U, 4U, 128U, 64U, 256U, &response);
+    zassert_equal(response.code, COAP_RESPONSE_CODE_REQUEST_TOO_LARGE);
+
+    send_block(0U, false, b0, 4U, 4U, 32U, 64U, 256U, &response);
+    zassert_equal(response.code, COAP_RESPONSE_CODE_CHANGED);
+}
+
+ZTEST(endpoint_block, test_ceiling)
+{
+    struct sirena_lwm2m_endpoint_response response = {0};
+    const unsigned char b0[] = "aaaa";
+    const unsigned char b1[] = "bbbb";
+
+    send_block(0U, true, b0, 4U, 8U, 32U, 64U, 6U, &response);
+    zassert_equal(response.code, COAP_RESPONSE_CODE_CONTINUE);
+
+    send_block(1U, false, b1, 4U, 8U, 32U, 64U, 6U, &response);
+    zassert_equal(response.code, COAP_RESPONSE_CODE_REQUEST_TOO_LARGE);
+
+    send_block(0U, false, b0, 4U, 4U, 32U, 64U, 256U, &response);
+    zassert_equal(response.code, COAP_RESPONSE_CODE_CHANGED);
+}
+
+ZTEST_SUITE(endpoint_block, NULL, NULL, setup, NULL, NULL);

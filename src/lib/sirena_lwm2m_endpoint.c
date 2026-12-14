@@ -4,6 +4,7 @@
 #include <sirena/lwm2m/firmware_update.h>
 #endif
 #include <sirena/lwm2m/codec.h>
+#include <sirena/lwm2m/block_option.h>
 #include <zephyr/net/coap.h>
 #include <zephyr/kernel.h>
 #include <errno.h>
@@ -12,6 +13,10 @@
 
 static uint8_t response_payload[CONFIG_SIRENA_LWM2M_PROTOCOL_PAYLOAD_MAX];
 static struct sirena_lwm2m_endpoint_observer observers[CONFIG_SIRENA_LWM2M_MAX_OBSERVATIONS];
+
+static bool block_transfer_active;
+static uint32_t block_transfer_expected;
+static size_t block_transfer_received;
 
 int sirena_lwm2m_endpoint_path_segment(const char *segment, size_t length, uint16_t *value)
 {
@@ -80,6 +85,17 @@ static uint8_t endpoint_firmware_transfer_error_code(int rc)
         return COAP_RESPONSE_CODE_BAD_REQUEST;
     }
     return COAP_RESPONSE_CODE_INTERNAL_ERROR;
+}
+
+
+static void endpoint_block_transfer_abort(void)
+{
+    block_transfer_active = false;
+    block_transfer_expected = 0U;
+    block_transfer_received = 0U;
+#if IS_ENABLED(CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL)
+    (void)sirena_lwm2m_firmware_update_reset();
+#endif
 }
 
 static bool endpoint_peer_matches(const struct sirena_lwm2m_endpoint_observer *observer,
@@ -302,6 +318,17 @@ int sirena_lwm2m_endpoint_execute(const struct sirena_lwm2m_endpoint_request *re
         return 0;
     }
 
+    if (!request->block_present && sirena_lwm2m_endpoint_is_firmware_package(request) &&
+        request->code == COAP_METHOD_PUT && request->payload_length != 0U &&
+        block_transfer_active) {
+        block_transfer_active = false;
+        block_transfer_expected = 0U;
+        block_transfer_received = 0U;
+#if IS_ENABLED(CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL)
+        (void)sirena_lwm2m_firmware_update_reset();
+#endif
+    }
+
     {
         size_t chunked_total = 0U;
         size_t (*chunked_reader)(void *, void *, size_t) = NULL;
@@ -398,6 +425,96 @@ int sirena_lwm2m_endpoint_execute(const struct sirena_lwm2m_endpoint_request *re
             response->code = COAP_RESPONSE_CODE_BAD_REQUEST;
             return 0;
         }
+    }
+
+    if (request->block_present) {
+        if (!sirena_lwm2m_endpoint_is_firmware_package(request)) {
+            endpoint_block_transfer_abort();
+            response->code = COAP_RESPONSE_CODE_REQUEST_TOO_LARGE;
+            return 0;
+        }
+
+#if IS_ENABLED(CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL)
+        if (request->block_limit != 0U) {
+            if (sirena_lwm2m_block_option_accept_size(request->block_size, request->block_limit) != 0) {
+                endpoint_block_transfer_abort();
+                response->code = COAP_RESPONSE_CODE_REQUEST_TOO_LARGE;
+                return 0;
+            }
+            if (request->payload_length > request->block_limit) {
+                endpoint_block_transfer_abort();
+                response->code = COAP_RESPONSE_CODE_REQUEST_TOO_LARGE;
+                return 0;
+            }
+        }
+
+        if (!block_transfer_active) {
+            if (request->block_number != 0U) {
+                endpoint_block_transfer_abort();
+                response->code = COAP_RESPONSE_CODE_BAD_REQUEST;
+                return 0;
+            }
+        } else if (request->block_number != block_transfer_expected) {
+            endpoint_block_transfer_abort();
+            response->code = COAP_RESPONSE_CODE_BAD_REQUEST;
+            return 0;
+        }
+
+        if (!block_transfer_active) {
+            int rc = sirena_lwm2m_firmware_update_transfer_start(request->payload_total_length);
+            if (rc != 0) {
+                endpoint_block_transfer_abort();
+                response->code = endpoint_firmware_transfer_error_code(rc);
+                return 0;
+            }
+            block_transfer_active = true;
+            block_transfer_expected = 0U;
+            block_transfer_received = 0U;
+        }
+
+        if (request->block_ceiling != 0U &&
+            block_transfer_received + request->payload_length > request->block_ceiling) {
+            endpoint_block_transfer_abort();
+            response->code = COAP_RESPONSE_CODE_REQUEST_TOO_LARGE;
+            return 0;
+        }
+
+        {
+            int rc = sirena_lwm2m_firmware_update_transfer_block(request->payload, request->payload_length);
+            if (rc != 0) {
+                endpoint_block_transfer_abort();
+                response->code = endpoint_firmware_transfer_error_code(rc);
+                return 0;
+            }
+        }
+
+        block_transfer_received += request->payload_length;
+
+        if (!request->block_more) {
+            int rc = sirena_lwm2m_firmware_update_transfer_end();
+            if (rc != 0) {
+                endpoint_block_transfer_abort();
+                response->code = endpoint_firmware_transfer_error_code(rc);
+                return 0;
+            }
+            block_transfer_active = false;
+            block_transfer_expected = 0U;
+            block_transfer_received = 0U;
+            response->code = COAP_RESPONSE_CODE_CHANGED;
+        } else {
+            block_transfer_expected = request->block_number + 1U;
+            response->code = COAP_RESPONSE_CODE_CONTINUE;
+        }
+
+        response->block_present = true;
+        response->block_number = request->block_number;
+        response->block_size = request->block_size;
+        response->block_more = request->block_more;
+        return 0;
+#else
+        response->code = COAP_RESPONSE_CODE_REQUEST_TOO_LARGE;
+        return 0;
+#endif
     }
 
     if (request->path_count != SIRENA_LWM2M_ENDPOINT_PATH_SEGMENTS) {
@@ -561,21 +678,10 @@ void sirena_lwm2m_endpoint_observers_reset(void)
     memset(observers, 0, sizeof(observers));
 }
 
-size_t sirena_lwm2m_effective_block_size(size_t configured, size_t ceiling)
+void sirena_lwm2m_endpoint_blocks_reset(void)
 {
-    size_t rounded = 16U;
-
-    if (configured < 16U) {
-        configured = 16U;
-    }
-
-    while (rounded * 2U <= configured) {
-        rounded *= 2U;
-    }
-
-    while (ceiling > 0U && rounded > ceiling / 2U && rounded > 16U) {
-        rounded /= 2U;
-    }
-
-    return rounded;
+    block_transfer_active = false;
+    block_transfer_expected = 0U;
+    block_transfer_received = 0U;
 }
+
