@@ -78,6 +78,7 @@ uint8_t sirena_lwm2m_endpoint_status_code(enum sirena_lwm2m_status status)
     }
 }
 
+#if IS_ENABLED(CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL)
 static uint8_t endpoint_firmware_transfer_error_code(int rc)
 {
     if (rc == -ENOSPC) {
@@ -88,7 +89,7 @@ static uint8_t endpoint_firmware_transfer_error_code(int rc)
     }
     return COAP_RESPONSE_CODE_INTERNAL_ERROR;
 }
-
+#endif
 
 static void endpoint_block_state_reset(void)
 {
@@ -280,6 +281,7 @@ static bool endpoint_is_allowed_scope(const struct sirena_lwm2m_endpoint_request
     return false;
 }
 
+#if IS_ENABLED(CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL)
 struct endpoint_block_reader_context {
     const uint8_t *data;
     size_t length;
@@ -304,7 +306,9 @@ static size_t endpoint_block_reader(void *context, void *buffer, size_t size)
     reader_context->offset += count;
     return count;
 }
+#endif
 
+#if IS_ENABLED(CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL)
 static int endpoint_deliver_payload(size_t (*reader)(void *, void *, size_t), void *context,
                                     size_t expected_total, uint8_t *chunk, size_t capacity)
 {
@@ -321,16 +325,13 @@ static int endpoint_deliver_payload(size_t (*reader)(void *, void *, size_t), vo
             return -ERANGE;
         }
 
-#if IS_ENABLED(CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL)
         {
             int rc = sirena_lwm2m_firmware_update_transfer_block(chunk, got);
+
             if (rc != 0) {
                 return rc;
             }
         }
-#else
-        return -ENOTSUP;
-#endif
 
         received += got;
 
@@ -341,6 +342,7 @@ static int endpoint_deliver_payload(size_t (*reader)(void *, void *, size_t), vo
 
     return 0;
 }
+#endif
 
 static void endpoint_chunked_components(const struct sirena_lwm2m_endpoint_request *request,
                                        size_t *total_length, size_t (**reader)(void *, void *, size_t),
@@ -553,7 +555,7 @@ int sirena_lwm2m_endpoint_execute(const struct sirena_lwm2m_endpoint_request *re
     if (request->block.present) {
         if (request->code == COAP_METHOD_PUT) {
             if (!sirena_lwm2m_endpoint_is_firmware_package(request)) {
-                response->code = COAP_RESPONSE_CODE_REQUEST_TOO_LARGE;
+                response->code = COAP_RESPONSE_CODE_NOT_ALLOWED;
                 return 0;
             }
 

@@ -879,6 +879,48 @@ static int peer_send_package_frame(int fd)
                            peer_package, sizeof(peer_package));
 }
 
+static uint8_t peer_block_exponent(size_t size)
+{
+    uint8_t exponent = 0U;
+
+    while (size > 16U) {
+        size >>= 1U;
+        exponent++;
+    }
+
+    return exponent;
+}
+
+static size_t peer_block_bytes(uint32_t number, bool more, uint8_t exponent, uint8_t *buffer)
+{
+    uint32_t value = (number << 4U) | (more ? 0x8U : 0U) | exponent;
+    uint8_t bytes[4];
+    size_t count = 0U;
+    size_t i;
+
+    if (value == 0U) {
+        return 0U;
+    }
+
+    do {
+        bytes[count++] = (uint8_t)(value & 0xFFU);
+        value >>= 8U;
+    } while (value != 0U);
+
+    for (i = 0U; i < count; ++i) {
+        buffer[i] = bytes[count - 1U - i];
+    }
+
+    return count;
+}
+
+static void peer_block_decode(uint32_t value, uint32_t *number, bool *more, size_t *size)
+{
+    *number = value >> 4U;
+    *more = (value & 0x8U) != 0U;
+    *size = (size_t)16U << (value & 0x7U);
+}
+
 static int peer_send_block_frame(int fd, uint32_t number, bool more, size_t announced_size,
                                  size_t announced_total, const uint8_t *payload,
                                  size_t payload_length)
@@ -890,7 +932,6 @@ static int peer_send_block_frame(int fd, uint32_t number, bool more, size_t anno
     uint8_t seg5 = '5';
     uint8_t seg0 = '0';
     uint8_t size_exponent = 0U;
-    struct sirena_lwm2m_block_option block_option = {0};
     uint8_t block_value[4];
     size_t block_value_length = 0U;
     uint8_t size_value[4];
@@ -900,12 +941,8 @@ static int peer_send_block_frame(int fd, uint32_t number, bool more, size_t anno
     memset(&message, 0, sizeof(message));
     memset(options, 0, sizeof(options));
 
-    (void)sirena_lwm2m_block_option_exponent(announced_size, &size_exponent);
-    block_option.number = number;
-    block_option.more = more;
-    block_option.size_exponent = size_exponent;
-    (void)sirena_lwm2m_block_option_encode_bytes(&block_option, block_value,
-                                                  sizeof(block_value), &block_value_length);
+    size_exponent = peer_block_exponent(announced_size);
+    block_value_length = peer_block_bytes(number, more, size_exponent, block_value);
     size_value_length = peer_uint_bytes(announced_total, size_value, sizeof(size_value));
 
     options[0].number = SIRENA_LWM2M_COAP_OPTION_URI_PATH;
@@ -998,14 +1035,9 @@ static int peer_send_download_request(int fd, uint32_t number)
     uint8_t size_exponent = 0U;
     size_t block_value_length = 0U;
     size_t length = 0U;
-    struct sirena_lwm2m_block_option block_option = {0};
 
-    (void)sirena_lwm2m_block_option_exponent(PEER_DOWNLOAD_BLOCK_SIZE, &size_exponent);
-    block_option.number = number;
-    block_option.more = true;
-    block_option.size_exponent = size_exponent;
-    (void)sirena_lwm2m_block_option_encode_bytes(&block_option, block_value,
-                                                  sizeof(block_value), &block_value_length);
+    size_exponent = peer_block_exponent(PEER_DOWNLOAD_BLOCK_SIZE);
+    block_value_length = peer_block_bytes(number, true, size_exponent, block_value);
 
     options[length++] = 0xB1;
     options[length++] = '3';
@@ -1264,9 +1296,11 @@ static void peer_handle(const struct sirena_lwm2m_rfc8323_message *message, int 
                 peer_download.refusals++;
                 peer_download.refusal_code = message->code;
             } else {
-                struct sirena_lwm2m_block_option decoded = {0};
+                uint32_t decoded_number = 0U;
+                bool decoded_more = false;
+                size_t decoded_size = 0U;
 
-                (void)sirena_lwm2m_block_option_decode(value, &decoded);
+                peer_block_decode(value, &decoded_number, &decoded_more, &decoded_size);
                 peer_download.blocks++;
                 if (message->payload_length > peer_download.block_max) {
                     peer_download.block_max = message->payload_length;
@@ -1277,7 +1311,7 @@ static void peer_handle(const struct sirena_lwm2m_rfc8323_message *message, int 
                            message->payload, message->payload_length);
                     peer_download.received += message->payload_length;
                 }
-                if (!decoded.more) {
+                if (!decoded_more) {
                     peer_download.complete = true;
                 }
             }
@@ -1287,7 +1321,9 @@ static void peer_handle(const struct sirena_lwm2m_rfc8323_message *message, int 
             uint16_t i;
             uint32_t value = 0U;
             bool found = false;
-            struct sirena_lwm2m_block_option decoded = {0};
+            uint32_t decoded_number = 0U;
+            bool decoded_more = false;
+            size_t decoded_size = 0U;
 
             for (i = 0U; i < message->option_count; ++i) {
                 if (message->options[i].number == SIRENA_LWM2M_COAP_OPTION_BLOCK1) {
@@ -1301,15 +1337,15 @@ static void peer_handle(const struct sirena_lwm2m_rfc8323_message *message, int 
                 }
             }
 
-            (void)sirena_lwm2m_block_option_decode(value, &decoded);
+            peer_block_decode(value, &decoded_number, &decoded_more, &decoded_size);
 
             if (peer_blocks.answers < PEER_BLOCK_MAX) {
                 volatile struct peer_block_answer *record =
                     &peer_blocks.answer[peer_blocks.answers];
 
-                record->number = found ? decoded.number : 0U;
-                record->more = found && decoded.more;
-                record->size = found ? sirena_lwm2m_block_option_size(decoded.size_exponent) : 0U;
+                record->number = found ? decoded_number : 0U;
+                record->more = found && decoded_more;
+                record->size = found ? decoded_size : 0U;
                 record->code = message->code;
             }
             peer_blocks.answers++;

@@ -68,7 +68,7 @@ static uint32_t reconnect_backoff_ms = COAP_TLS_RECONNECT_BACKOFF_MIN_MS;
 static int64_t next_reconnect_ms;
 static uint8_t observe_value[2];
 static uint8_t content_format_value[2];
-static uint8_t block1_value[4];
+static uint8_t block_value[4];
 struct coap_tls_stream {
     int fd;
     const uint8_t *buffered;
@@ -1003,7 +1003,7 @@ static void coap_tls_append_block_option(struct sirena_lwm2m_rfc8323_message *re
         return;
     }
     block.size_exponent = exponent;
-    if (sirena_lwm2m_block_option_encode_bytes(&block, block1_value, sizeof(block1_value),
+    if (sirena_lwm2m_block_option_encode_bytes(&block, block_value, sizeof(block_value),
                                                 &value_length) != 0) {
         return;
     }
@@ -1013,7 +1013,7 @@ static void coap_tls_append_block_option(struct sirena_lwm2m_rfc8323_message *re
 
         option->number = option_number;
         option->length = (uint16_t)value_length;
-        option->value = block1_value;
+        option->value = block_value;
     }
 }
 

@@ -163,7 +163,6 @@ ZTEST(endpoint_block, test_refusal_mid_sequence)
 {
     struct sirena_lwm2m_endpoint_response response = {0};
     const unsigned char b0[] = "aaaa";
-    const unsigned char b1[] = "bbbb";
     const unsigned char b2[] = "cccc";
     size_t bytes_before;
 
@@ -248,6 +247,34 @@ ZTEST(endpoint_block, test_block_non_put_refused)
     zassert_equal(sirena_lwm2m_endpoint_execute(&request, &response), 0);
     zassert_equal(response.code, COAP_RESPONSE_CODE_NOT_ALLOWED);
     zassert_false(response.block.present);
+    zassert_equal(begin_total, 0U);
+    zassert_equal(received_length, 0U);
+    zassert_equal(fail_calls, 0);
+}
+
+ZTEST(endpoint_block, test_block_to_another_resource_refused)
+{
+    struct sirena_lwm2m_endpoint_response response = {0};
+    struct sirena_lwm2m_endpoint_request request = {0};
+    const unsigned char payload[] = "aaaa";
+
+    request.code = COAP_METHOD_PUT;
+    request.path[0] = 5U;
+    request.path[1] = 0U;
+    request.path[2] = 1U;
+    request.path_count = 3U;
+    request.payload = payload;
+    request.payload_length = 4U;
+    request.block.present = true;
+    request.block.number = 0U;
+    request.block.more = false;
+    request.block.size = 32U;
+    request.block_size_limit = 64U;
+    request.block_total_limit = 256U;
+    request.block_total_length = 4U;
+
+    zassert_equal(sirena_lwm2m_endpoint_execute(&request, &response), 0);
+    zassert_equal(response.code, COAP_RESPONSE_CODE_NOT_ALLOWED);
     zassert_equal(begin_total, 0U);
     zassert_equal(received_length, 0U);
     zassert_equal(fail_calls, 0);

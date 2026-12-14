@@ -493,15 +493,17 @@ config SIRENA_LWM2M_COAP_TLS_BLOCK_SIZE
 	  never assembled in the client: the binding streams it out of the
 	  socket in chunks of this size.
 
-	  The effective size is the configured value, capped at the payload
-	  limit of the transport, rounded down to a power of two and
-	  capped at half of
-	  CONFIG_SIRENA_LWM2M_COAP_TLS_MAX_MESSAGE_SIZE, so that a block
-	  always fits the receive buffers. The effective size is the
-	  block size of the RFC 7959 transfer, of the upload and of the
-	  answer that the client cuts into blocks. The binding holds one
-	  buffer of this size, so the limit of 1024 bytes bounds the
-	  memory a transfer costs.
+	  The effective size is the configured value rounded down to a
+	  power of two and capped at half of
+	  CONFIG_SIRENA_LWM2M_COAP_TLS_MAX_MESSAGE_SIZE, so that a chunk
+	  always fits the receive buffers. The effective size is also
+	  capped at the payload limit of the transport, so that a block
+	  the client promises is a block it can receive.
+
+	  The effective size is the block size of the RFC 7959 transfer,
+	  of the upload and of the answer that the client cuts into
+	  blocks. The binding holds two buffers of this size, so the
+	  limit of 1024 bytes bounds the memory a transfer costs.
 
 config SIRENA_LWM2M_COAP_TLS_RESPONSE_TIMEOUT_MS
 	int "Time the binding waits for a server response in milliseconds"

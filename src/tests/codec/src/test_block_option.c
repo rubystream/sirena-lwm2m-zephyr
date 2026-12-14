@@ -23,4 +23,29 @@ ZTEST(sirena_lwm2m_block_option, test_effective_size)
     zassert_true(sirena_lwm2m_block_option_accept_size(128U, 64U) != 0, "refuse");
 }
 
+ZTEST(sirena_lwm2m_block_option, test_decode_malformed)
+{
+    struct sirena_lwm2m_block_option dec;
+
+    zassert_equal(sirena_lwm2m_block_option_decode(0x7U, &dec), -EINVAL, "reserved exponent");
+    zassert_equal(sirena_lwm2m_block_option_decode(0xFU, &dec), -EINVAL, "reserved exponent");
+    zassert_equal(sirena_lwm2m_block_option_decode(0x1000000U << 4U, &dec), -EINVAL,
+                  "number above the range");
+    zassert_equal(sirena_lwm2m_block_option_decode(0U, NULL), -EINVAL, "no option");
+}
+
+ZTEST(sirena_lwm2m_block_option, test_encode_malformed)
+{
+    struct sirena_lwm2m_block_option opt = { .number = 0, .size_exponent = 7U, .more = false };
+    uint32_t value = 0;
+
+    zassert_equal(sirena_lwm2m_block_option_encode(&opt, &value), -EINVAL, "reserved exponent");
+
+    opt.size_exponent = 2U;
+    opt.number = 0x100000U;
+    zassert_equal(sirena_lwm2m_block_option_encode(&opt, &value), -EINVAL,
+                  "number above the range");
+    zassert_equal(sirena_lwm2m_block_option_encode(NULL, &value), -EINVAL, "no option");
+}
+
 ZTEST_SUITE(sirena_lwm2m_block_option, NULL, NULL, NULL, NULL, NULL);

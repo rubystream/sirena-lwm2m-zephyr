@@ -1,5 +1,4 @@
-#include "sirena/lwm2m/block_option.h"
-#include <errno.h>
+#include <sirena/lwm2m/block_option.h>
 
 int sirena_lwm2m_block_option_encode(const struct sirena_lwm2m_block_option *option, uint32_t *value)
 {

@@ -6,7 +6,6 @@
 #include <stdint.h>
 #include <errno.h>
 
-#define SIRENA_LWM2M_BLOCK_OPTION_SZX_MIN 0U
 #define SIRENA_LWM2M_BLOCK_OPTION_SZX_MAX 6U
 #define SIRENA_LWM2M_BLOCK_OPTION_SIZE_MIN 16U
 
