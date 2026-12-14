@@ -392,7 +392,8 @@ int sirena_lwm2m_endpoint_execute(const struct sirena_lwm2m_endpoint_request *re
     }
 
     if (!request->block.present && sirena_lwm2m_endpoint_is_firmware_package(request) &&
-        request->code == COAP_METHOD_PUT && request->payload_length != 0U &&
+        request->code == COAP_METHOD_PUT &&
+        (request->payload_length != 0U || request->payload_reader != NULL) &&
         block_transfer_active) {
         endpoint_block_transfer_abort();
     }
@@ -486,6 +487,11 @@ int sirena_lwm2m_endpoint_execute(const struct sirena_lwm2m_endpoint_request *re
             return 0;
         }
 
+        if (request->code != COAP_METHOD_PUT) {
+            response->code = COAP_RESPONSE_CODE_NOT_ALLOWED;
+            return 0;
+        }
+
 #if IS_ENABLED(CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL)
         {
             size_t size_limit = block_transfer_active ? block_transfer_size_limit
@@ -539,8 +545,7 @@ int sirena_lwm2m_endpoint_execute(const struct sirena_lwm2m_endpoint_request *re
         }
 
         {
-            size_t total_limit = block_transfer_active ? block_transfer_total_limit
-                                                      : request->block_total_limit;
+            size_t total_limit = block_transfer_total_limit;
 
             if (total_limit != 0U &&
                 block_transfer_received + request->payload_length > total_limit) {
@@ -770,8 +775,5 @@ void sirena_lwm2m_endpoint_observers_reset(void)
 
 void sirena_lwm2m_endpoint_blocks_reset(void)
 {
-#if IS_ENABLED(CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL)
-    (void)sirena_lwm2m_firmware_update_reset();
-#endif
-    endpoint_block_state_reset();
+    endpoint_block_transfer_abort();
 }
