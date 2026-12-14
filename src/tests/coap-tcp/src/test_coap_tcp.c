@@ -837,6 +837,8 @@ struct peer_download_state {
     bool out_of_range;
     uint32_t blocks;
     uint32_t refusals;
+    uint8_t last_code;
+    uint8_t refusal_code;
     size_t block_max;
     size_t received;
     size_t reference_length;
@@ -1256,9 +1258,11 @@ static void peer_handle(const struct sirena_lwm2m_rfc8323_message *message, int 
                 }
             }
 
+            peer_download.last_code = message->code;
             if (!found) {
                 peer_download.refused = true;
                 peer_download.refusals++;
+                peer_download.refusal_code = message->code;
             } else {
                 struct sirena_lwm2m_block_option decoded = {0};
 
@@ -1617,6 +1621,7 @@ static void peer_before(void *fixture)
     memset(&peer, 0, sizeof(peer));
 #if IS_ENABLED(CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL)
     peer_send_package = false;
+    memset((void *)&peer_download, 0, sizeof(peer_download));
     memset((void *)&peer_blocks, 0, sizeof(peer_blocks));
     peer_blocks.retry_on_refusal = true;
     peer_blocks.announced_size = PEER_PACKAGE_BLOCK_SIZE;
@@ -2168,6 +2173,8 @@ ZTEST(sirena_lwm2m_coap_tcp_peer, test_serves_an_answer_in_blocks)
     zassert_true(peer_wait_for(&peer_download.complete, PEER_TIMEOUT_MS),
                  "the peer did not receive the whole answer");
     zassert_equal(peer_download.refusals, 0U, "a block of the answer was refused");
+    zassert_equal(peer_download.last_code, PEER_CODE_CONTENT,
+                  "the last block of the answer was not answered with 2.05 Content");
     zassert_true(peer_download.blocks > 1U, "the answer did not arrive in more than one block");
     zassert_true(peer_download.reference_length > 0U, "the peer saw no whole answer");
     zassert_equal(peer_download.received, peer_download.reference_length,
@@ -2199,6 +2206,8 @@ ZTEST(sirena_lwm2m_coap_tcp_peer, test_survives_a_block_request_out_of_range)
     zassert_true(peer_wait_for(&peer_download.complete, PEER_TIMEOUT_MS),
                  "the peer did not receive the whole answer");
     zassert_equal(peer_download.refusals, 1U, "the block out of range was not refused");
+    zassert_equal(peer_download.refusal_code, PEER_CODE_BAD_REQUEST,
+                  "the block out of range was not refused with 4.00");
     zassert_true(peer_download.blocks > 1U, "the answer did not arrive in more than one block");
     zassert_equal(peer_download.received, peer_download.reference_length,
                   "the blocks do not carry the bytes of the answer");
