@@ -379,6 +379,7 @@ enum peer_kind {
     PEER_KIND_PACKAGE_ANSWER,
     PEER_KIND_BLOCK_ANSWER,
     PEER_KIND_BLOCK_RETRY,
+    PEER_KIND_DOWNLOAD_ANSWER,
 };
 
 #define PEER_ANSWER_MAX 16
@@ -822,6 +823,31 @@ struct peer_block_state {
 
 static volatile struct peer_block_state peer_blocks;
 
+#define PEER_DOWNLOAD_TOKEN_0 0xB0U
+#define PEER_DOWNLOAD_TOKEN_1 0xB1U
+#define PEER_DOWNLOAD_REFERENCE_TOKEN_0 0xB3U
+#define PEER_DOWNLOAD_REFERENCE_TOKEN_1 0xB4U
+#define PEER_DOWNLOAD_MAX 512U
+#define PEER_DOWNLOAD_BLOCK_SIZE 16U
+
+struct peer_download_state {
+    bool active;
+    bool complete;
+    bool refused;
+    bool out_of_range;
+    uint32_t blocks;
+    uint32_t refusals;
+    uint8_t last_code;
+    uint8_t refusal_code;
+    size_t block_max;
+    size_t received;
+    size_t reference_length;
+    uint8_t bytes[PEER_DOWNLOAD_MAX];
+    uint8_t reference[PEER_DOWNLOAD_MAX];
+};
+
+static volatile struct peer_download_state peer_download;
+
 static size_t peer_uint_bytes(uint32_t value, uint8_t *buffer, size_t capacity)
 {
     uint8_t bytes[4];
@@ -952,6 +978,46 @@ static int peer_send_next_block(int fd)
 
     return peer_send_block_frame(fd, peer_blocks.next, more, peer_blocks.announced_size,
                                  peer_blocks.announced_total, payload, length);
+}
+
+static int peer_send_download_reference(int fd)
+{
+    static const uint8_t token[2] = { PEER_DOWNLOAD_REFERENCE_TOKEN_0,
+                                      PEER_DOWNLOAD_REFERENCE_TOKEN_1 };
+    static const uint8_t options[6] = { 0xB1, '3', 0x01, '0', 0x61, 40 };
+
+    return peer_send_frame(fd, PEER_CODE_GET, token, sizeof(token), options, sizeof(options),
+                           NULL, 0U);
+}
+
+static int peer_send_download_request(int fd, uint32_t number)
+{
+    static const uint8_t token[2] = { PEER_DOWNLOAD_TOKEN_0, PEER_DOWNLOAD_TOKEN_1 };
+    uint8_t options[12];
+    uint8_t block_value[4];
+    uint8_t size_exponent = 0U;
+    size_t block_value_length = 0U;
+    size_t length = 0U;
+    struct sirena_lwm2m_block_option block_option = {0};
+
+    (void)sirena_lwm2m_block_option_exponent(PEER_DOWNLOAD_BLOCK_SIZE, &size_exponent);
+    block_option.number = number;
+    block_option.more = true;
+    block_option.size_exponent = size_exponent;
+    (void)sirena_lwm2m_block_option_encode_bytes(&block_option, block_value,
+                                                  sizeof(block_value), &block_value_length);
+
+    options[length++] = 0xB1;
+    options[length++] = '3';
+    options[length++] = 0x01;
+    options[length++] = '0';
+    options[length++] = 0x61;
+    options[length++] = 40;
+    options[length++] = (uint8_t)((6U << 4) | (block_value_length & 0x0FU));
+    memcpy(&options[length], block_value, block_value_length);
+    length += block_value_length;
+
+    return peer_send_frame(fd, PEER_CODE_GET, token, sizeof(token), options, length, NULL, 0U);
 }
 
 static int peer_send_oversized_package_frame(int fd)
@@ -1167,6 +1233,55 @@ static void peer_handle(const struct sirena_lwm2m_rfc8323_message *message, int 
         } else if (token_length == 2U && token[0] == PEER_AFTER_PACKAGE_TOKEN_0 &&
                    token[1] == PEER_AFTER_PACKAGE_TOKEN_1) {
             peer.post_package_answered = true;
+        } else if (token_length == 2U && token[0] == PEER_DOWNLOAD_REFERENCE_TOKEN_0 &&
+                   token[1] == PEER_DOWNLOAD_REFERENCE_TOKEN_1) {
+            peer_download.reference_length = message->payload_length;
+            if (peer_download.reference_length <= sizeof(peer_download.reference)) {
+                memcpy((void *)peer_download.reference, message->payload,
+                       peer_download.reference_length);
+            }
+        } else if (token_length == 2U && token[0] == PEER_DOWNLOAD_TOKEN_0 &&
+                   token[1] == PEER_DOWNLOAD_TOKEN_1) {
+            uint16_t i;
+            uint32_t value = 0U;
+            bool found = false;
+
+            for (i = 0U; i < message->option_count; ++i) {
+                if (message->options[i].number == SIRENA_LWM2M_COAP_OPTION_BLOCK2) {
+                    uint16_t j;
+
+                    for (j = 0U; j < message->options[i].length && j < 4U; ++j) {
+                        value = (value << 8) | message->options[i].value[j];
+                    }
+                    found = true;
+                    break;
+                }
+            }
+
+            peer_download.last_code = message->code;
+            if (!found) {
+                peer_download.refused = true;
+                peer_download.refusals++;
+                peer_download.refusal_code = message->code;
+            } else {
+                struct sirena_lwm2m_block_option decoded = {0};
+
+                (void)sirena_lwm2m_block_option_decode(value, &decoded);
+                peer_download.blocks++;
+                if (message->payload_length > peer_download.block_max) {
+                    peer_download.block_max = message->payload_length;
+                }
+                if (peer_download.received + message->payload_length <=
+                    sizeof(peer_download.bytes)) {
+                    memcpy((void *)&peer_download.bytes[peer_download.received],
+                           message->payload, message->payload_length);
+                    peer_download.received += message->payload_length;
+                }
+                if (!decoded.more) {
+                    peer_download.complete = true;
+                }
+            }
+            kind = PEER_KIND_DOWNLOAD_ANSWER;
         } else if (token_length == 2U && token[0] == PEER_BLOCK_TOKEN_0 &&
                    token[1] == PEER_BLOCK_TOKEN_1) {
             uint16_t i;
@@ -1277,6 +1392,10 @@ static void peer_handle(const struct sirena_lwm2m_rfc8323_message *message, int 
         (void)peer_send_large_payload_write(fd);
         (void)peer_send_read_after_refusal(fd);
 #if IS_ENABLED(CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL)
+        if (peer_download.active) {
+            (void)peer_send_download_reference(fd);
+            (void)peer_send_download_request(fd, peer_download.out_of_range ? 1000U : 0U);
+        }
         if (peer_blocks.active) {
             peer_blocks.next = peer_blocks.first_number;
             (void)peer_send_next_block(fd);
@@ -1313,6 +1432,17 @@ static void peer_handle(const struct sirena_lwm2m_rfc8323_message *message, int 
         if (!peer_blocks.last_answered) {
             (void)peer_send_next_block(fd);
             peer_blocks.next++;
+        }
+        break;
+    case PEER_KIND_DOWNLOAD_ANSWER:
+        if (peer_download.active && !peer_download.complete) {
+            if (peer_download.refused) {
+                peer_download.refused = false;
+                peer_download.out_of_range = false;
+                (void)peer_send_download_request(fd, 0U);
+            } else {
+                (void)peer_send_download_request(fd, peer_download.blocks);
+            }
         }
         break;
     case PEER_KIND_BLOCK_RETRY:
@@ -1491,6 +1621,7 @@ static void peer_before(void *fixture)
     memset(&peer, 0, sizeof(peer));
 #if IS_ENABLED(CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL)
     peer_send_package = false;
+    memset((void *)&peer_download, 0, sizeof(peer_download));
     memset((void *)&peer_blocks, 0, sizeof(peer_blocks));
     peer_blocks.retry_on_refusal = true;
     peer_blocks.announced_size = PEER_PACKAGE_BLOCK_SIZE;
@@ -2022,6 +2153,69 @@ ZTEST(sirena_lwm2m_coap_tcp_peer, test_aborts_an_interrupted_block_transfer)
     zassert_equal(rc, 0, "the state could not be read: %d", rc);
     zassert_equal(state, SIRENA_LWM2M_FIRMWARE_UPDATE_STATE_IDLE,
                   "the abandoned package can still be installed");
+}
+
+
+ZTEST(sirena_lwm2m_coap_tcp_peer, test_serves_an_answer_in_blocks)
+{
+    int rc;
+
+    if (peer_start_rc != 0) {
+        ztest_test_skip();
+    }
+
+    memset((void *)&peer_download, 0, sizeof(peer_download));
+    peer_download.active = true;
+
+    rc = sirena_lwm2m_transport_register();
+    zassert_equal(rc, 0, "register failed: %d", rc);
+
+    zassert_true(peer_wait_for(&peer_download.complete, PEER_TIMEOUT_MS),
+                 "the peer did not receive the whole answer");
+    zassert_equal(peer_download.refusals, 0U, "a block of the answer was refused");
+    zassert_equal(peer_download.last_code, PEER_CODE_CONTENT,
+                  "the last block of the answer was not answered with 2.05 Content");
+    zassert_true(peer_download.blocks > 1U, "the answer did not arrive in more than one block");
+    zassert_true(peer_download.reference_length > 0U, "the peer saw no whole answer");
+    zassert_equal(peer_download.received, peer_download.reference_length,
+                  "the blocks do not carry the bytes of the answer");
+    zassert_mem_equal((const void *)peer_download.bytes,
+                      (const void *)peer_download.reference,
+                      peer_download.reference_length,
+                      "the blocks carry other bytes than the answer");
+    zassert_true(peer_download.block_max <= PEER_DOWNLOAD_BLOCK_SIZE,
+                 "a block carried more bytes than the peer asked for");
+    zassert_false(peer.connection_closed, "the connection was closed after the transfer");
+}
+
+ZTEST(sirena_lwm2m_coap_tcp_peer, test_survives_a_block_request_out_of_range)
+{
+    int rc;
+
+    if (peer_start_rc != 0) {
+        ztest_test_skip();
+    }
+
+    memset((void *)&peer_download, 0, sizeof(peer_download));
+    peer_download.active = true;
+    peer_download.out_of_range = true;
+
+    rc = sirena_lwm2m_transport_register();
+    zassert_equal(rc, 0, "register failed: %d", rc);
+
+    zassert_true(peer_wait_for(&peer_download.complete, PEER_TIMEOUT_MS),
+                 "the peer did not receive the whole answer");
+    zassert_equal(peer_download.refusals, 1U, "the block out of range was not refused");
+    zassert_equal(peer_download.refusal_code, PEER_CODE_BAD_REQUEST,
+                  "the block out of range was not refused with 4.00");
+    zassert_true(peer_download.blocks > 1U, "the answer did not arrive in more than one block");
+    zassert_equal(peer_download.received, peer_download.reference_length,
+                  "the blocks do not carry the bytes of the answer");
+    zassert_mem_equal((const void *)peer_download.bytes,
+                      (const void *)peer_download.reference,
+                      peer_download.reference_length,
+                      "the blocks carry other bytes than the answer");
+    zassert_false(peer.connection_closed, "the connection was closed after the refusal");
 }
 
 #if defined(CONFIG_SIRENA_LWM2M_COAP_TCP_RESPONSE_TIMEOUT_MS) && \
