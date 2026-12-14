@@ -1047,6 +1047,8 @@ static void coap_tcp_handle_request(struct sirena_lwm2m_rfc8323_message *message
     bool blockwise = message->code == COAP_METHOD_PUT &&
                      coap_tcp_has_option(message, SIRENA_LWM2M_COAP_OPTION_BLOCK1);
 
+    struct sirena_lwm2m_block_option request_block = { 0 };
+
     if (message->payload_length > 0U && sirena_lwm2m_endpoint_is_firmware_package(&request) &&
         !blockwise) {
         stream.fd = fd;
@@ -1101,6 +1103,7 @@ static void coap_tcp_handle_request(struct sirena_lwm2m_rfc8323_message *message
         request.block.number = option.number;
         request.block.more = option.more;
         request.block.size = sirena_lwm2m_block_option_size(option.size_exponent);
+        request_block = option;
         request.block_size_limit = block_size;
 #if IS_ENABLED(CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL)
         request.block_total_limit = CONFIG_SIRENA_LWM2M_FIRMWARE_PACKAGE_SIZE_MAX;
@@ -1205,18 +1208,33 @@ static void coap_tcp_handle_request(struct sirena_lwm2m_rfc8323_message *message
         option->value = content_format_value;
     }
 
-    if (blockwise && response.block.present) {
+    if (blockwise && (response.block.present ||
+                      response.code == COAP_RESPONSE_CODE_REQUEST_TOO_LARGE)) {
         struct sirena_lwm2m_block_option block = {0};
         uint8_t exponent = 0U;
         size_t value_length = 0U;
+        size_t accepted_size;
+        uint32_t block_number;
+        bool block_more;
 
-        block.number = response.block.number;
-        block.more = response.block.more;
-        if (sirena_lwm2m_block_option_exponent(response.block.size, &exponent) == 0) {
+        if (response.block.present) {
+            block_number = response.block.number;
+            block_more = response.block.more;
+            accepted_size = response.block.size;
+        } else {
+            block_number = request_block.number;
+            block_more = request_block.more;
+            accepted_size = coap_tcp_effective_block_size();
+        }
+
+        block.number = block_number;
+        block.more = block_more;
+        if (sirena_lwm2m_block_option_exponent(accepted_size, &exponent) == 0) {
             block.size_exponent = exponent;
             if (sirena_lwm2m_block_option_encode_bytes(&block, block1_value, sizeof(block1_value),
                                                        &value_length) == 0) {
-                struct sirena_lwm2m_rfc8323_option *option = &reply.options[reply.option_count++];
+                struct sirena_lwm2m_rfc8323_option *option =
+                    &reply.options[reply.option_count++];
 
                 option->number = SIRENA_LWM2M_COAP_OPTION_BLOCK1;
                 option->length = (uint16_t)value_length;
