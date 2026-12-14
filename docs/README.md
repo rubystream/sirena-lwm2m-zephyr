@@ -6,6 +6,8 @@ Narrative, setup, build, and contribution guides belong under `docs/`. The
 root `README.md` remains the project entry point and keeps the high-level
 intent; detailed documentation lives here to avoid bloating the root.
 
+- `capabilities.md` - complete feature and capability review of the client,
+  suitable for sharing with end users.
 - `development.md` - containerized development environment, daily commands, and
   troubleshooting.
 - `objects.md` - built-in Security, Server and Device objects, the typed
