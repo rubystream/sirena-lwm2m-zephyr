@@ -17,6 +17,13 @@ struct sirena_lwm2m_endpoint_parameter {
     size_t length;
 };
 
+struct sirena_lwm2m_endpoint_block {
+    bool present;
+    uint32_t number;
+    bool more;
+    size_t size;
+};
+
 struct sirena_lwm2m_endpoint_request {
     uint8_t code;
     uint16_t path[SIRENA_LWM2M_ENDPOINT_PATH_SEGMENTS];
@@ -30,12 +37,10 @@ struct sirena_lwm2m_endpoint_request {
     void *payload_reader_context;
     size_t payload_block_size;
     uint8_t *payload_block_buffer;
-    bool block_present;
-    uint32_t block_number;
-    bool block_more;
-    size_t block_size;
-    size_t block_limit;
-    size_t block_ceiling;
+    struct sirena_lwm2m_endpoint_block block;
+    size_t block_size_limit;
+    size_t block_total_limit;
+    size_t block_total_length;
     const uint16_t *accepted;
     size_t accepted_count;
     bool accepted_error;
@@ -57,10 +62,7 @@ struct sirena_lwm2m_endpoint_response {
     uint16_t content_format;
     const void *payload;
     size_t payload_length;
-    bool block_present;
-    uint32_t block_number;
-    size_t block_size;
-    bool block_more;
+    struct sirena_lwm2m_endpoint_block block;
     bool observe;
     uint32_t observe_sequence;
 };

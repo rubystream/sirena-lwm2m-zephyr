@@ -63,26 +63,36 @@ static void setup(void *fixture)
     zassert_equal(sirena_lwm2m_firmware_update_register(&firmware_callbacks, NULL), 0);
 }
 
-static void send_block(uint32_t number, bool more, const void *payload, size_t payload_length,
-                       uint32_t total, size_t size, size_t limit, size_t ceiling,
+struct send_block_params {
+    uint32_t number;
+    bool more;
+    const void *payload;
+    size_t payload_length;
+    uint32_t total;
+    size_t size;
+    size_t limit;
+    size_t ceiling;
+};
+
+static void send_block(const struct send_block_params *params,
                        struct sirena_lwm2m_endpoint_response *response)
 {
     struct sirena_lwm2m_endpoint_request request = {0};
 
-    request.code = 3U;
+    request.code = COAP_METHOD_PUT;
     request.path[0] = 5U;
     request.path[1] = 0U;
     request.path[2] = 0U;
     request.path_count = 3U;
-    request.payload = payload;
-    request.payload_length = payload_length;
-    request.payload_total_length = total;
-    request.block_present = true;
-    request.block_number = number;
-    request.block_more = more;
-    request.block_size = size;
-    request.block_limit = limit;
-    request.block_ceiling = ceiling;
+    request.payload = params->payload;
+    request.payload_length = params->payload_length;
+    request.block.present = true;
+    request.block.number = params->number;
+    request.block.more = params->more;
+    request.block.size = params->size;
+    request.block_size_limit = params->limit;
+    request.block_total_limit = params->ceiling;
+    request.block_total_length = params->total;
 
     zassert_equal(sirena_lwm2m_endpoint_execute(&request, response), 0);
 }
@@ -95,17 +105,17 @@ ZTEST(endpoint_block, test_in_order)
     const unsigned char b2[] = "cccc";
     const unsigned char b3[] = "dd";
 
-    send_block(0U, true, b0, 4U, 14U, 32U, 64U, 256U, &response);
+    send_block(&(struct send_block_params){0U, true, b0, 4U, 14U, 32U, 64U, 256U}, &response);
     zassert_equal(response.code, COAP_RESPONSE_CODE_CONTINUE);
-    zassert_true(response.block_present);
+    zassert_true(response.block.present);
 
-    send_block(1U, true, b1, 4U, 14U, 32U, 64U, 256U, &response);
-    zassert_equal(response.code, COAP_RESPONSE_CODE_CONTINUE);
-
-    send_block(2U, true, b2, 4U, 14U, 32U, 64U, 256U, &response);
+    send_block(&(struct send_block_params){1U, true, b1, 4U, 14U, 32U, 64U, 256U}, &response);
     zassert_equal(response.code, COAP_RESPONSE_CODE_CONTINUE);
 
-    send_block(3U, false, b3, 2U, 14U, 32U, 64U, 256U, &response);
+    send_block(&(struct send_block_params){2U, true, b2, 4U, 14U, 32U, 64U, 256U}, &response);
+    zassert_equal(response.code, COAP_RESPONSE_CODE_CONTINUE);
+
+    send_block(&(struct send_block_params){3U, false, b3, 2U, 14U, 32U, 64U, 256U}, &response);
     zassert_equal(response.code, COAP_RESPONSE_CODE_CHANGED);
     zassert_equal(complete_calls, 1);
     zassert_equal(received_length, 14U);
@@ -119,18 +129,42 @@ ZTEST(endpoint_block, test_bad_sequence)
     const unsigned char b0[] = "aaaa";
     const unsigned char b2[] = "cccc";
 
-    send_block(2U, true, b2, 4U, 8U, 32U, 64U, 256U, &response);
+    send_block(&(struct send_block_params){2U, true, b2, 4U, 8U, 32U, 64U, 256U}, &response);
     zassert_equal(response.code, COAP_RESPONSE_CODE_BAD_REQUEST);
-    zassert_false(response.block_present);
+    zassert_false(response.block.present);
 
-    send_block(0U, false, b0, 4U, 4U, 32U, 64U, 256U, &response);
+    send_block(&(struct send_block_params){0U, false, b0, 4U, 4U, 32U, 64U, 256U}, &response);
     zassert_equal(response.code, COAP_RESPONSE_CODE_CHANGED);
 
-    send_block(1U, true, b2, 4U, 8U, 32U, 64U, 256U, &response);
+    send_block(&(struct send_block_params){1U, true, b2, 4U, 8U, 32U, 64U, 256U}, &response);
     zassert_equal(response.code, COAP_RESPONSE_CODE_BAD_REQUEST);
 
-    send_block(0U, false, b0, 4U, 4U, 32U, 64U, 256U, &response);
+    send_block(&(struct send_block_params){0U, false, b0, 4U, 4U, 32U, 64U, 256U}, &response);
     zassert_equal(response.code, COAP_RESPONSE_CODE_CHANGED);
+}
+
+ZTEST(endpoint_block, test_refusal_mid_sequence)
+{
+    struct sirena_lwm2m_endpoint_response response = {0};
+    const unsigned char b0[] = "aaaa";
+    const unsigned char b1[] = "bbbb";
+    const unsigned char b2[] = "cccc";
+    size_t bytes_before;
+
+    send_block(&(struct send_block_params){0U, true, b0, 4U, 10U, 32U, 64U, 256U}, &response);
+    zassert_equal(response.code, COAP_RESPONSE_CODE_CONTINUE);
+
+    send_block(&(struct send_block_params){2U, true, b2, 4U, 10U, 32U, 64U, 256U}, &response);
+    zassert_equal(response.code, COAP_RESPONSE_CODE_BAD_REQUEST);
+    zassert_false(response.block.present);
+    zassert_equal(fail_calls, 1);
+
+    bytes_before = received_length;
+
+    send_block(&(struct send_block_params){0U, false, b0, 4U, 4U, 32U, 64U, 256U}, &response);
+    zassert_equal(response.code, COAP_RESPONSE_CODE_CHANGED);
+    zassert_equal(received_length, 8U);
+    zassert_mem_equal(received_buffer, "aaaaaaaa", 8U);
 }
 
 ZTEST(endpoint_block, test_first_not_zero)
@@ -138,10 +172,10 @@ ZTEST(endpoint_block, test_first_not_zero)
     struct sirena_lwm2m_endpoint_response response = {0};
     const unsigned char b0[] = "aaaa";
 
-    send_block(1U, false, b0, 4U, 4U, 32U, 64U, 256U, &response);
+    send_block(&(struct send_block_params){1U, false, b0, 4U, 4U, 32U, 64U, 256U}, &response);
     zassert_equal(response.code, COAP_RESPONSE_CODE_BAD_REQUEST);
 
-    send_block(0U, false, b0, 4U, 4U, 32U, 64U, 256U, &response);
+    send_block(&(struct send_block_params){0U, false, b0, 4U, 4U, 32U, 64U, 256U}, &response);
     zassert_equal(response.code, COAP_RESPONSE_CODE_CHANGED);
 }
 
@@ -150,10 +184,10 @@ ZTEST(endpoint_block, test_oversized_block)
     struct sirena_lwm2m_endpoint_response response = {0};
     const unsigned char b0[] = "aaaa";
 
-    send_block(0U, false, b0, 4U, 4U, 128U, 64U, 256U, &response);
+    send_block(&(struct send_block_params){0U, false, b0, 4U, 4U, 128U, 64U, 256U}, &response);
     zassert_equal(response.code, COAP_RESPONSE_CODE_REQUEST_TOO_LARGE);
 
-    send_block(0U, false, b0, 4U, 4U, 32U, 64U, 256U, &response);
+    send_block(&(struct send_block_params){0U, false, b0, 4U, 4U, 32U, 64U, 256U}, &response);
     zassert_equal(response.code, COAP_RESPONSE_CODE_CHANGED);
 }
 
@@ -163,13 +197,13 @@ ZTEST(endpoint_block, test_ceiling)
     const unsigned char b0[] = "aaaa";
     const unsigned char b1[] = "bbbb";
 
-    send_block(0U, true, b0, 4U, 8U, 32U, 64U, 6U, &response);
+    send_block(&(struct send_block_params){0U, true, b0, 4U, 8U, 32U, 64U, 6U}, &response);
     zassert_equal(response.code, COAP_RESPONSE_CODE_CONTINUE);
 
-    send_block(1U, false, b1, 4U, 8U, 32U, 64U, 6U, &response);
+    send_block(&(struct send_block_params){1U, false, b1, 4U, 8U, 32U, 64U, 6U}, &response);
     zassert_equal(response.code, COAP_RESPONSE_CODE_REQUEST_TOO_LARGE);
 
-    send_block(0U, false, b0, 4U, 4U, 32U, 64U, 256U, &response);
+    send_block(&(struct send_block_params){0U, false, b0, 4U, 4U, 32U, 64U, 256U}, &response);
     zassert_equal(response.code, COAP_RESPONSE_CODE_CHANGED);
 }
 
