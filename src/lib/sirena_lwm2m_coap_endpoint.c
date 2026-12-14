@@ -4,6 +4,7 @@
 #if IS_ENABLED(CONFIG_SIRENA_LWM2M_BOOTSTRAP)
 #include "sirena_lwm2m_bootstrap.h"
 #endif
+#include <sirena/lwm2m/block_option.h>
 #include <sirena/lwm2m/protocol.h>
 #include <sirena/lwm2m/codec.h>
 #include <zephyr/kernel.h>
@@ -330,7 +331,7 @@ static size_t endpoint_firmware_block_limit(void)
         ceiling = 2048U;
     }
 
-    return sirena_lwm2m_effective_block_size(CONFIG_SIRENA_LWM2M_COAP_BLOCK_SIZE, ceiling);
+    return sirena_lwm2m_block_effective_size(CONFIG_SIRENA_LWM2M_COAP_BLOCK_SIZE, ceiling);
 }
 #endif
 

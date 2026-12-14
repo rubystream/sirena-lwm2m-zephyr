@@ -8,8 +8,6 @@
 #include <stddef.h>
 #include <stdint.h>
 
-size_t sirena_lwm2m_effective_block_size(size_t configured, size_t ceiling);
-
 #define SIRENA_LWM2M_ENDPOINT_PATH_SEGMENTS 3
 #define SIRENA_LWM2M_ENDPOINT_QUERY_MAX 16
 #define SIRENA_LWM2M_ENDPOINT_TOKEN_MAX 8
@@ -17,6 +15,13 @@ size_t sirena_lwm2m_effective_block_size(size_t configured, size_t ceiling);
 struct sirena_lwm2m_endpoint_parameter {
     const char *value;
     size_t length;
+};
+
+struct sirena_lwm2m_endpoint_block {
+    bool present;
+    uint32_t number;
+    bool more;
+    size_t size;
 };
 
 struct sirena_lwm2m_endpoint_request {
@@ -32,6 +37,10 @@ struct sirena_lwm2m_endpoint_request {
     void *payload_reader_context;
     size_t payload_block_size;
     uint8_t *payload_block_buffer;
+    struct sirena_lwm2m_endpoint_block block;
+    size_t block_size_limit;
+    size_t block_total_limit;
+    size_t block_total_length;
     const uint16_t *accepted;
     size_t accepted_count;
     bool accepted_error;
@@ -53,6 +62,7 @@ struct sirena_lwm2m_endpoint_response {
     uint16_t content_format;
     const void *payload;
     size_t payload_length;
+    struct sirena_lwm2m_endpoint_block block;
     bool observe;
     uint32_t observe_sequence;
 };
@@ -78,5 +88,6 @@ int sirena_lwm2m_endpoint_execute(const struct sirena_lwm2m_endpoint_request *re
                                    struct sirena_lwm2m_endpoint_response *response);
 struct sirena_lwm2m_endpoint_observer *sirena_lwm2m_endpoint_observer_at(size_t index);
 void sirena_lwm2m_endpoint_observers_reset(void);
+void sirena_lwm2m_endpoint_blocks_reset(void);
 
 #endif
