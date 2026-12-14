@@ -408,6 +408,8 @@ config SIRENA_LWM2M_COAP_TCP_BLOCK_SIZE
 	  never assembled in the client: the binding streams it out of the
 	  socket in chunks of this size.
 
+	  The same value is the block size of the RFC 7959 transfer.
+
 	  The effective size is the configured value rounded down to a
 	  power of two and capped at half of
 	  CONFIG_SIRENA_LWM2M_COAP_TCP_MAX_MESSAGE_SIZE, so that a chunk
