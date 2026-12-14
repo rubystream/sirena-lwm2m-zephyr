@@ -587,12 +587,14 @@ that the server sees a transition while it runs.
   message buffer, `CONFIG_SIRENA_LWM2M_COAP_MESSAGE_MAX`, which reaches 2048
   bytes at most. A larger package arrives block-wise over that binding, and
   the size cap bounds the sum of the blocks.
-- The block-wise reception lives in the CoAP endpoint,
-  `src/lib/sirena_lwm2m_coap_endpoint.c`. Over CoAP/TCP the package is not
-  block-wise: the platform writes it in one frame and the binding streams the
-  payload of that frame to the application in chunks, so the image never
-  reaches the client whole. The protocol core stays transport neutral and
-  knows nothing of blocks. See [Transport Bindings](transport.md).
+- Over CoAP/UDP and CoAP/DTLS the block-wise reception lives in the CoAP
+  endpoint, `src/lib/sirena_lwm2m_coap_endpoint.c`. Over
+  CoAP/TCP and CoAP/TLS the transfer state lives in the transport-neutral
+  endpoint, `src/lib/sirena_lwm2m_endpoint.c`, and the binding speaks the RFC
+  7959 block-wise transfer in both directions: the upload of a package in
+  blocks and the answer of a read in blocks. The protocol core stays
+  transport neutral and knows nothing of blocks. See
+  [Transport Bindings](transport.md).
 
 ### The contract over a TCP binding
 
@@ -601,8 +603,10 @@ the datagram path: `begin` carries the size of the package, `chunk` carries
 the bytes of every piece of it and `complete` fires when the last piece
 arrived. What differs is the shape of the pieces: over a datagram binding
 they are the CoAP blocks of the RFC 7959 transfer, over a TCP binding they
-are the chunks of the frame, the effective block size of the binding. The size
-limit `CONFIG_SIRENA_LWM2M_FIRMWARE_PACKAGE_SIZE_MAX` applies the same way,
+are the blocks of the transfer when the peer writes it block-wise and the
+chunks of the frame when the peer writes it in one frame, the effective block
+size of the binding. The size limit
+`CONFIG_SIRENA_LWM2M_FIRMWARE_PACKAGE_SIZE_MAX` applies the same way,
 and a package that crosses it is refused before the first chunk reaches the
 application; the datagram path answers that refusal with `4.00 Bad Request`
 in a single message and with `4.13 Request Entity Too Large` in a block, the
@@ -610,6 +614,16 @@ TCP path answers it with `4.13 Request Entity Too Large`. A transfer that
 stalls or whose connection is cut off ends with a failure: the application is
 told once through the fail callback, the state returns to idle and the
 abandoned package cannot be installed later.
+
+A peer that writes the package in blocks over a TCP transport gets one chunk
+per block: the block is acknowledged with `2.31 Continue` and the Block1
+option echoed back, and the last block is answered with `2.04 Changed`. A
+block that does not continue the transfer is refused with `4.00 Bad Request`
+and a block larger than the effective limit with `4.13 Request Entity Too
+Large`; in both cases the state of the transfer returns to idle and the
+connection stays usable. A read that asks for the answer in blocks with a
+Block2 option is answered with the block that was asked for and with the
+Block2 option of that block; the peer reassembles the answer from the blocks.
 
 ### What the support does not cover
 
