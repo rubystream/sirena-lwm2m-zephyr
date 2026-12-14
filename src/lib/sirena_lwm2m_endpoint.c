@@ -375,6 +375,7 @@ int sirena_lwm2m_endpoint_execute(const struct sirena_lwm2m_endpoint_request *re
     struct sirena_lwm2m_endpoint_observer *observer = NULL;
     struct sirena_lwm2m_resource_attributes request_attributes = {0};
     bool write_attributes = false;
+    bool outbound_block = false;
     bool unknown_query = false;
     int attr_rc = 0;
     int observe;
@@ -482,15 +483,11 @@ int sirena_lwm2m_endpoint_execute(const struct sirena_lwm2m_endpoint_request *re
     }
 
     if (request->block.present) {
-        if (!sirena_lwm2m_endpoint_is_firmware_package(request)) {
-            response->code = COAP_RESPONSE_CODE_REQUEST_TOO_LARGE;
-            return 0;
-        }
-
-        if (request->code != COAP_METHOD_PUT) {
-            response->code = COAP_RESPONSE_CODE_NOT_ALLOWED;
-            return 0;
-        }
+        if (request->code == COAP_METHOD_PUT) {
+            if (!sirena_lwm2m_endpoint_is_firmware_package(request)) {
+                response->code = COAP_RESPONSE_CODE_REQUEST_TOO_LARGE;
+                return 0;
+            }
 
 #if IS_ENABLED(CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL)
         {
@@ -610,6 +607,37 @@ int sirena_lwm2m_endpoint_execute(const struct sirena_lwm2m_endpoint_request *re
         response->code = COAP_RESPONSE_CODE_REQUEST_TOO_LARGE;
         return 0;
 #endif
+            return 0;
+        }
+
+        if (request->code != COAP_METHOD_GET && request->code != COAP_METHOD_FETCH) {
+            response->code = COAP_RESPONSE_CODE_NOT_ALLOWED;
+            return 0;
+        }
+
+        if (request->code == COAP_METHOD_FETCH && !request->composite_supported) {
+            response->code = COAP_RESPONSE_CODE_NOT_ALLOWED;
+            return 0;
+        }
+
+        {
+            size_t peer_size = request->block.size;
+            size_t limit = request->block_size_limit;
+            uint8_t szx;
+
+            if (peer_size != 0U) {
+                if (sirena_lwm2m_block_option_exponent(peer_size, &szx) != 0) {
+                    response->code = COAP_RESPONSE_CODE_BAD_REQUEST;
+                    return 0;
+                }
+                if (limit != 0U && sirena_lwm2m_block_option_accept_size(peer_size, limit) != 0) {
+                    response->code = COAP_RESPONSE_CODE_REQUEST_TOO_LARGE;
+                    return 0;
+                }
+            }
+        }
+
+        outbound_block = true;
     }
 
     if (request->path_count != SIRENA_LWM2M_ENDPOINT_PATH_SEGMENTS) {
@@ -755,6 +783,40 @@ int sirena_lwm2m_endpoint_execute(const struct sirena_lwm2m_endpoint_request *re
         protocol_response.payload_length > 0U;
     response->payload = response_payload;
     response->payload_length = protocol_response.payload_length;
+
+    if (outbound_block && code == COAP_RESPONSE_CODE_CONTENT) {
+        size_t answer_length = protocol_response.payload_length;
+        size_t peer_size = request->block.size;
+        size_t used_size;
+        uint64_t offset;
+        size_t block_length;
+
+        if (peer_size == 0U) {
+            used_size = 0U;
+            offset = 0U;
+            block_length = answer_length;
+        } else {
+            used_size = peer_size;
+            offset = (uint64_t)request->block.number * (uint64_t)used_size;
+            if (offset > answer_length) {
+                response->code = COAP_RESPONSE_CODE_BAD_REQUEST;
+                response->payload_length = 0U;
+                response->block.present = false;
+                return 0;
+            }
+            block_length = answer_length - (size_t)offset;
+            if (block_length > used_size) {
+                block_length = used_size;
+            }
+        }
+
+        response->payload = response_payload + (size_t)offset;
+        response->payload_length = block_length;
+        response->block.present = true;
+        response->block.number = request->block.number;
+        response->block.size = peer_size == 0U ? 0U : used_size;
+        response->block.more = (size_t)offset + block_length < answer_length;
+    }
 
     return 0;
 }

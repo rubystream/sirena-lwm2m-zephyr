@@ -21,6 +21,7 @@
     "test:codec": "ZEPHYR_WD=/opt/zephyr-workspace timeout --foreground 600 ./scripts/zephyr-exec.sh 'west build -t run -b native_sim /workspace/src/tests/codec -d /workspace/build/codec'",
     "test:objects": "ZEPHYR_WD=/opt/zephyr-workspace timeout --foreground 600 ./scripts/zephyr-exec.sh 'west build -t run -b native_sim /workspace/src/tests/objects -d /workspace/build/objects'",
     "test:firmware-update": "ZEPHYR_WD=/opt/zephyr-workspace timeout --foreground 600 ./scripts/zephyr-exec.sh 'west build -t run -b native_sim /workspace/src/tests/firmware-update -d /workspace/build/firmware-update'",
+    "test:endpoint": "ZEPHYR_WD=/opt/zephyr-workspace timeout --foreground 600 ./scripts/zephyr-exec.sh 'west build -t run -b native_sim /workspace/src/tests/endpoint -d /workspace/build/endpoint'",
     "test:protocol-firmware": "ZEPHYR_WD=/opt/zephyr-workspace timeout --foreground 600 ./scripts/zephyr-exec.sh 'west build -t run -b native_sim /workspace/src/tests/protocol -d /workspace/build/protocol-firmware --extra-conf /workspace/src/tests/protocol/prj-firmware.conf'",
     "test:objects-optional": "ZEPHYR_WD=/opt/zephyr-workspace timeout --foreground 600 ./scripts/zephyr-exec.sh 'west build -t run -b native_sim /workspace/src/tests/objects -d /workspace/build/objects-optional --extra-conf /workspace/src/tests/objects/prj-optional.conf'",
     "test:coap": "ZEPHYR_WD=/opt/zephyr-workspace timeout --foreground 600 ./scripts/zephyr-exec.sh 'west build -t run -b native_sim /workspace/src/tests/coap -d /workspace/build/coap'",
