@@ -1203,6 +1203,7 @@ static void peer_handle(const struct sirena_lwm2m_rfc8323_message *message, int 
     }
     case PEER_CODE_CONTENT:
     case PEER_CODE_CHANGED:
+    case PEER_CODE_CONTINUE:
     case PEER_CODE_METHOD_NOT_ALLOWED:
     case PEER_CODE_REQUEST_TOO_LARGE:
     case 0x80: {
