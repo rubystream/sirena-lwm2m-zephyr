@@ -322,8 +322,9 @@ large-payload path itself is proven by `npm run test:coap-tcp-large` and
 The tier does not prove the block-wise path over TCP: the Sirena server
 writes the package in one frame and never uses the RFC 7959 blocks, so the
 transfer that the tier exercises is the single-frame one. The block-wise path
-is proven by the transport suites, `npm run test:coap-tcp-large` and
-`npm run test:coap-tls-large`.
+is proven by the transport suites of the bindings, `npm run test:coap-tcp` and
+`npm run test:coap-tls`, which carry the block-wise tests of the upload and
+of the answer.
 
 The Sirena tier also proves the firmware update flow against the Sirena server:
 

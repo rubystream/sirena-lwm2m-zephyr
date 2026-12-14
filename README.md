@@ -159,7 +159,7 @@ verifies LwM2M `1.2`. See [the conformance guide](docs/conformance.md).
 
 ## Roadmap
 
-- The RFC 7959 block-wise transfer over a TCP transport is done: the
+- The RFC 7959 block-wise transfer over a TCP transport is complete: the
   CoAP/TCP and the CoAP/TLS bindings speak it in both directions, the upload
   of a package in blocks and the answer of a read in blocks. It was a separate
   epic from the large payload path, which carries the package in one frame

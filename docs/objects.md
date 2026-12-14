@@ -587,8 +587,8 @@ that the server sees a transition while it runs.
   message buffer, `CONFIG_SIRENA_LWM2M_COAP_MESSAGE_MAX`, which reaches 2048
   bytes at most. A larger package arrives block-wise over that binding, and
   the size cap bounds the sum of the blocks.
-- The block-wise reception lives in the CoAP endpoint,
-  `src/lib/sirena_lwm2m_coap_endpoint.c`, over CoAP/UDP and CoAP/DTLS. Over
+- Over CoAP/UDP and CoAP/DTLS the block-wise reception lives in the CoAP
+  endpoint, `src/lib/sirena_lwm2m_coap_endpoint.c`. Over
   CoAP/TCP and CoAP/TLS the transfer state lives in the transport-neutral
   endpoint, `src/lib/sirena_lwm2m_endpoint.c`, and the binding speaks the RFC
   7959 block-wise transfer in both directions: the upload of a package in

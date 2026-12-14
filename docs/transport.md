@@ -616,7 +616,7 @@ The CoAP/UDP and CoAP/DTLS bindings keep the RFC 7959 block-wise reception in
 the CoAP endpoint above, because that path answers per block with `2.31
 Continue`. The CoAP/TCP and CoAP/TLS bindings carry the transfer state in the
 transport-neutral endpoint, which serves both directions of the transfer; see
-[The block-wise path over the TCP bindings](#the-block-wise-path-over-the-tcp-bindings).
+the block-wise path over the TCP bindings below.
 All the bindings reach the Firmware Update module through the same transfer
 contract (`start`, `block`, `end`, `fail`), so the application sees one
 interface; the difference is the wire framing, not the transfer.
@@ -639,9 +639,10 @@ never reaches the client whole.
   Large`, the frame is drained off the socket and the connection stays in
   sync.
 - The chunk size is the effective block size: the configured value rounded
-  down to a power of two and capped at half of the announced maximum, so that
-  a chunk always fits the receive buffers of the binding. Each binding has its
-  own block size and its own announced maximum.
+  down to a power of two and capped at half of the announced maximum and at
+  the payload limit of the transport, so that a chunk always fits the receive
+  buffers of the binding. Each binding has its own block size and its own
+  announced maximum.
 - The client answers the write of the package once, with `2.04 Changed`, when
   the last chunk reached the application.
 - A payload that is larger than the protocol payload limit and that is aimed
@@ -686,7 +687,7 @@ the single-frame path are one implementation.
   connection stays usable. A block larger than the effective limit is refused
   with `4.13 Request Entity Too Large`, and the answer carries the size the
   client accepts, so that the peer can retry with it (RFC 7959 section
-  2.9.2). A transfer whose announced size or whose running total crosses
+  2.9.3). A transfer whose announced size or whose running total crosses
   `CONFIG_SIRENA_LWM2M_FIRMWARE_PACKAGE_SIZE_MAX` is refused with `4.13
   Request Entity Too Large` before the first block reaches the application. A
   request for a block beyond the end of an answer is refused with `4.00 Bad
@@ -722,8 +723,7 @@ that speaks block-wise over a TCP transport writes the package in blocks:
   complete one.
 
 The other half of the contract is a requirement on the build of the client:
-the
-announced maximum of the binding,
+the announced maximum of the binding,
 `CONFIG_SIRENA_LWM2M_COAP_TCP_MAX_MESSAGE_SIZE` and
 `CONFIG_SIRENA_LWM2M_COAP_TLS_MAX_MESSAGE_SIZE`, has to be at least as large
 as the frame of the package, otherwise the client refuses the frame with
@@ -1125,13 +1125,13 @@ the attempts are exhausted, the call reports the error of the last attempt.
 | `CONFIG_SIRENA_LWM2M_TRANSPORT_DTLS` | Enables the CoAP/DTLS binding. It depends on `CONFIG_COAP`, `CONFIG_COAP_CLIENT`, `CONFIG_NET_SOCKETS`, `CONFIG_MBEDTLS` and `CONFIG_NET_SOCKETS_SOCKOPT_TLS` and selects the mbed TLS PSK key exchange, the DTLS protocol and the CCM and SHA-256 algorithms. | `y` |
 | `CONFIG_SIRENA_LWM2M_TRANSPORT_COAP_TCP` | Enables the CoAP/TCP binding of RFC 8323. It depends on `CONFIG_NET_SOCKETS` and `CONFIG_NET_TCP`. | `n` |
 | `CONFIG_SIRENA_LWM2M_COAP_TCP_MAX_MESSAGE_SIZE` | Maximum size of a CoAP message the TCP binding accepts and the value it announces in its capability message. It is a policy number: the binding keeps a header-and-options buffer and one chunk buffer, so raising it does not raise the memory the binding holds. | 512 |
-| `CONFIG_SIRENA_LWM2M_COAP_TCP_BLOCK_SIZE` | Block size of the RFC 7959 transfer over the TCP binding, of the upload and of the answer the client cuts into blocks. The effective size is the configured value rounded down to a power of two and capped at half of `CONFIG_SIRENA_LWM2M_COAP_TCP_MAX_MESSAGE_SIZE` and at the payload limit of the transport. | 256 |
+| `CONFIG_SIRENA_LWM2M_COAP_TCP_BLOCK_SIZE` | Block size of the RFC 7959 transfer over the TCP binding, of the upload and of the answer the client cuts into blocks, and chunk size of the single-frame path. The effective size is the configured value rounded down to a power of two and capped at half of `CONFIG_SIRENA_LWM2M_COAP_TCP_MAX_MESSAGE_SIZE` and at the payload limit of the transport. | 256 |
 | `CONFIG_SIRENA_LWM2M_COAP_TCP_RESPONSE_TIMEOUT_MS` | Time the TCP binding waits for a server response. | 10000 |
 | `CONFIG_SIRENA_LWM2M_COAP_TCP_PATH_MAX` | Length of the request path the TCP binding builds. | 128 |
 | `CONFIG_SIRENA_LWM2M_COAP_TCP_OPTION_VALUE_MAX` | Length of a Uri-Path segment and of a Uri-Query parameter of the TCP binding. | 64 |
 | `CONFIG_SIRENA_LWM2M_TRANSPORT_COAP_TLS` | Enables the CoAP/TLS binding of RFC 8323 over TLS. It depends on `CONFIG_NET_SOCKETS`, `CONFIG_NET_TCP`, `CONFIG_MBEDTLS` and `CONFIG_NET_SOCKETS_SOCKOPT_TLS`. | `n` |
 | `CONFIG_SIRENA_LWM2M_COAP_TLS_MAX_MESSAGE_SIZE` | Maximum size of a CoAP message the TLS binding accepts and the value it announces in its capability message. | 512 |
-| `CONFIG_SIRENA_LWM2M_COAP_TLS_BLOCK_SIZE` | Block size of the RFC 7959 transfer over the TLS binding, of the upload and of the answer the client cuts into blocks. The effective size is the configured value rounded down to a power of two and capped at half of `CONFIG_SIRENA_LWM2M_COAP_TLS_MAX_MESSAGE_SIZE` and at the payload limit of the transport. | 256 |
+| `CONFIG_SIRENA_LWM2M_COAP_TLS_BLOCK_SIZE` | Block size of the RFC 7959 transfer over the TLS binding, of the upload and of the answer the client cuts into blocks, and chunk size of the single-frame path. The effective size is the configured value rounded down to a power of two and capped at half of `CONFIG_SIRENA_LWM2M_COAP_TLS_MAX_MESSAGE_SIZE` and at the payload limit of the transport. | 256 |
 | `CONFIG_SIRENA_LWM2M_COAP_TLS_RESPONSE_TIMEOUT_MS` | Time the TLS binding waits for a server response. | 10000 |
 | `CONFIG_SIRENA_LWM2M_COAP_TLS_PATH_MAX` | Length of the request path the TLS binding builds. | 128 |
 | `CONFIG_SIRENA_LWM2M_COAP_TLS_OPTION_VALUE_MAX` | Length of a Uri-Path segment and of a Uri-Query parameter of the TLS binding. | 64 |

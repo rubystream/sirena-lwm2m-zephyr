@@ -352,9 +352,11 @@ sequence is answered with the objects the client carries.
 
 - The Observe-Composite operation.
 - The creation and the deletion of object instances.
-- The block-wise transfer of large payloads. It lives in the CoAP endpoint
-  (`src/lib/sirena_lwm2m_coap_endpoint.c`); the protocol core stays transport
-  neutral and knows nothing of blocks. See
+- The block-wise transfer of large payloads. Over CoAP/UDP and CoAP/DTLS it
+  lives in the CoAP endpoint (`src/lib/sirena_lwm2m_coap_endpoint.c`), over
+  CoAP/TCP and CoAP/TLS the transfer state lives in the transport-neutral
+  endpoint (`src/lib/sirena_lwm2m_endpoint.c`); the protocol core stays
+  transport neutral and knows nothing of blocks. See
   [Transport Bindings](transport.md).
 - The decoding of the structured content formats. The codec encodes them, but a
   single write in one of them is refused with 4.15. The composite operations
