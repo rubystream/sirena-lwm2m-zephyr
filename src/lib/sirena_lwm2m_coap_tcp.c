@@ -125,7 +125,6 @@ static size_t coap_tcp_payload_reader(void *context, void *buffer, size_t size)
 
 static size_t coap_tcp_effective_block_size(void)
 {
-#if IS_ENABLED(CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL)
     size_t configured = CONFIG_SIRENA_LWM2M_COAP_TCP_BLOCK_SIZE;
 
     if (configured > COAP_TCP_PAYLOAD_MAX) {
@@ -134,9 +133,6 @@ static size_t coap_tcp_effective_block_size(void)
 
     return sirena_lwm2m_block_effective_size(configured,
                                              CONFIG_SIRENA_LWM2M_COAP_TCP_MAX_MESSAGE_SIZE);
-#else
-    return 0U;
-#endif
 }
 
 static int security_mode_check(void)
@@ -1151,7 +1147,6 @@ static void coap_tcp_handle_request(struct sirena_lwm2m_rfc8323_message *message
         struct sirena_lwm2m_block_option option = {0};
 
         if (sirena_lwm2m_block_option_decode(block2_raw, &option) != 0) {
-            sirena_lwm2m_endpoint_blocks_reset();
             (void)coap_tcp_send_code(fd, COAP_RESPONSE_CODE_BAD_REQUEST, message->token,
                                      message->token_length);
             coap_tcp_release_frame(message->header_length + buffered);
