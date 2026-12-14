@@ -3,6 +3,7 @@
 #include "sirena_lwm2m_credentials.h"
 #include "sirena_lwm2m_endpoint.h"
 #include "sirena_lwm2m_rfc8323.h"
+#include <sirena/lwm2m/block_option.h>
 #include <sirena/lwm2m/coap_tls.h>
 #include <sirena/lwm2m/engine.h>
 #include <sirena/lwm2m/objects.h>
@@ -125,7 +126,7 @@ static size_t coap_tls_payload_reader(void *context, void *buffer, size_t size)
 static size_t coap_tls_effective_block_size(void)
 {
 #if IS_ENABLED(CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL)
-    return sirena_lwm2m_effective_block_size(CONFIG_SIRENA_LWM2M_COAP_TLS_BLOCK_SIZE,
+    return sirena_lwm2m_block_effective_size(CONFIG_SIRENA_LWM2M_COAP_TLS_BLOCK_SIZE,
                                              CONFIG_SIRENA_LWM2M_COAP_TLS_MAX_MESSAGE_SIZE);
 #else
     return 0U;
