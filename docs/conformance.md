@@ -319,6 +319,12 @@ proves the single-frame CoAP/TCP write without RFC 7959 blocks. The
 large-payload path itself is proven by `npm run test:coap-tcp-large` and
 `npm run test:coap-tls-large`.
 
+The tier does not prove the block-wise path over TCP: the Sirena server
+writes the package in one frame and never uses the RFC 7959 blocks, so the
+transfer that the tier exercises is the single-frame one. The block-wise path
+is proven by the transport suites, `npm run test:coap-tcp-large` and
+`npm run test:coap-tls-large`.
+
 The Sirena tier also proves the firmware update flow against the Sirena server:
 
 1. **Idle before write.** The server reads the Firmware Update object (5) state

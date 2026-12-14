@@ -159,10 +159,12 @@ verifies LwM2M `1.2`. See [the conformance guide](docs/conformance.md).
 
 ## Roadmap
 
-- The RFC 7959 block-wise transfer of a firmware package over a TCP transport
-  is a separate epic. The large payload path of the TCP bindings carries the
-  package in one frame and streams it out of the socket; a block-wise
-  transport over TCP is not part of this version.
+- The RFC 7959 block-wise transfer over a TCP transport is done: the
+  CoAP/TCP and the CoAP/TLS bindings speak it in both directions, the upload
+  of a package in blocks and the answer of a read in blocks. It was a separate
+  epic from the large payload path, which carries the package in one frame
+  and streams it out of the socket; both paths reach the Firmware Update
+  module through the same transfer contract.
 
 ## Reference
 
@@ -190,6 +192,16 @@ the application in chunks, so that the image never reaches the client whole. The
 one chunk buffer, so raising the announced maximum does not raise the memory
 the binding holds. See [Transport Bindings](docs/transport.md) for the ceiling,
 the chunk size and the refusals.
+
+The same bindings speak the RFC 7959 block-wise transfer in both directions:
+a peer that writes the package in blocks is answered with `2.31 Continue`
+and the Block1 option of every accepted block, and a peer that asks for an
+answer in blocks with a Block2 option receives the block it asked for and the
+Block2 option of that block. The block size is the knob of each binding,
+`CONFIG_SIRENA_LWM2M_COAP_TCP_BLOCK_SIZE` and
+`CONFIG_SIRENA_LWM2M_COAP_TLS_BLOCK_SIZE`. See
+[Transport Bindings](docs/transport.md) for the transfer state, the effective
+block size and the refusals.
 
 * [The Zephyr Project. Zephyr](https://github.com/zephyrproject-rtos/zephyr) - a
 new generation, scalable, optimized, secure RTOS for multiple hardware architectures
