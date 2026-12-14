@@ -10,6 +10,7 @@
 #include <sirena/lwm2m/firmware_update.h>
 #endif
 #include "../../../lib/sirena_lwm2m_rfc8323.h"
+#include <sirena/lwm2m/block_option.h>
 #include <errno.h>
 #include <stdio.h>
 #include <string.h>
@@ -360,6 +361,7 @@ ZTEST_SUITE(coap_tcp_codec, NULL, NULL, NULL, NULL, NULL);
 #define PEER_CODE_DELETE 0x04
 #define PEER_CODE_CREATED 0x41
 #define PEER_CODE_CHANGED 0x44
+#define PEER_CODE_CONTINUE 0x5FU
 #define PEER_CODE_DELETED 0x42
 #define PEER_CONTENT_FORMAT_LINK COAP_CONTENT_FORMAT_APP_LINK_FORMAT
 #define PEER_MAX_MESSAGE_SIZE CONFIG_SIRENA_LWM2M_COAP_TCP_MAX_MESSAGE_SIZE
@@ -374,6 +376,7 @@ enum peer_kind {
     PEER_KIND_REQUEST,
     PEER_KIND_ANSWER,
     PEER_KIND_PACKAGE_ANSWER,
+    PEER_KIND_BLOCK_ANSWER,
 };
 
 #define PEER_ANSWER_MAX 16
@@ -785,6 +788,14 @@ static int peer_send_read_after_refusal(int fd)
 static uint8_t peer_package[PEER_PACKAGE_SIZE];
 static uint8_t peer_oversized_package[PEER_OVERSIZED_PACKAGE_SIZE];
 static volatile bool peer_send_package;
+static volatile bool peer_send_blocks;
+static volatile uint32_t peer_block_next;
+static volatile uint32_t peer_block_answers;
+static volatile uint32_t peer_block_answer_number;
+static volatile bool peer_block_answer_more;
+static volatile size_t peer_block_answer_size;
+static volatile bool peer_block_last_answered;
+static volatile uint8_t peer_block_last_answer_code;
 static volatile bool peer_send_oversized_package;
 static volatile bool peer_send_partial_package;
 static volatile bool peer_close_after_partial;
@@ -797,6 +808,105 @@ static int peer_send_package_frame(int fd)
 
     return peer_send_frame(fd, PEER_CODE_PUT, token, sizeof(token), options, sizeof(options),
                            peer_package, sizeof(peer_package));
+}
+
+static int peer_send_block_frame(int fd, uint32_t number, bool more,
+                                 const uint8_t *payload, size_t payload_length)
+{
+    static uint8_t buffer[PEER_FRAME_MAX];
+    struct sirena_lwm2m_rfc8323_message message;
+    struct sirena_lwm2m_rfc8323_option options[5];
+    static uint8_t token[2] = { 0x60U, 0x61U };
+    uint8_t seg5 = '5';
+    uint8_t seg0 = '0';
+    uint8_t size_exponent = 0U;
+    struct sirena_lwm2m_block_option block_option = {0};
+    uint32_t encoded_value = 0U;
+    uint8_t block_value[4];
+    size_t block_value_length = 0U;
+    uint8_t size_value[4];
+    size_t size_value_length = 0U;
+    uint32_t total_size = PEER_PACKAGE_SIZE;
+    size_t length = 0U;
+
+    memset(&message, 0, sizeof(message));
+    memset(options, 0, sizeof(options));
+
+    (void)sirena_lwm2m_block_option_exponent(PEER_PACKAGE_BLOCK_SIZE, &size_exponent);
+    block_option.number = number;
+    block_option.more = more;
+    block_option.size_exponent = size_exponent;
+    (void)sirena_lwm2m_block_option_encode(&block_option, &encoded_value);
+
+    {
+        uint32_t value = encoded_value;
+        uint8_t temporary[4];
+        size_t i = 0U;
+
+        if (value == 0U) {
+            block_value[0] = 0U;
+            block_value_length = 1U;
+        } else {
+            while (value > 0U) {
+                temporary[i++] = (uint8_t)(value & 0xFFU);
+                value >>= 8;
+            }
+            block_value_length = i;
+            for (i = 0U; i < block_value_length; ++i) {
+                block_value[i] = temporary[block_value_length - 1U - i];
+            }
+        }
+    }
+
+    {
+        uint32_t value = total_size;
+        uint8_t temporary[4];
+        size_t i = 0U;
+
+        if (value == 0U) {
+            size_value[0] = 0U;
+            size_value_length = 1U;
+        } else {
+            while (value > 0U) {
+                temporary[i++] = (uint8_t)(value & 0xFFU);
+                value >>= 8;
+            }
+            size_value_length = i;
+            for (i = 0U; i < size_value_length; ++i) {
+                size_value[i] = temporary[size_value_length - 1U - i];
+            }
+        }
+    }
+
+    options[0].number = SIRENA_LWM2M_COAP_OPTION_URI_PATH;
+    options[0].length = 1U;
+    options[0].value = &seg5;
+    options[1].number = SIRENA_LWM2M_COAP_OPTION_URI_PATH;
+    options[1].length = 1U;
+    options[1].value = &seg0;
+    options[2].number = SIRENA_LWM2M_COAP_OPTION_URI_PATH;
+    options[2].length = 1U;
+    options[2].value = &seg0;
+    options[3].number = SIRENA_LWM2M_COAP_OPTION_BLOCK1;
+    options[3].length = (uint16_t)block_value_length;
+    options[3].value = block_value;
+    options[4].number = SIRENA_LWM2M_COAP_OPTION_SIZE1;
+    options[4].length = (uint16_t)size_value_length;
+    options[4].value = size_value;
+
+    message.code = PEER_CODE_PUT;
+    message.token = token;
+    message.token_length = sizeof(token);
+    memcpy(message.options, options, sizeof(options));
+    message.option_count = 5U;
+    message.payload = payload;
+    message.payload_length = payload_length;
+
+    if (sirena_lwm2m_rfc8323_encode(&message, buffer, sizeof(buffer), &length) != 0) {
+        return -EINVAL;
+    }
+
+    return peer_send_bytes(fd, buffer, length);
 }
 
 static int peer_send_oversized_package_frame(int fd)
@@ -977,6 +1087,7 @@ static void peer_handle(const struct sirena_lwm2m_rfc8323_message *message, int 
     }
     case PEER_CODE_CONTENT:
     case PEER_CODE_CHANGED:
+    case PEER_CODE_CONTINUE:
     case PEER_CODE_METHOD_NOT_ALLOWED:
     case PEER_CODE_REQUEST_TOO_LARGE:
     case 0x80: {
@@ -1011,6 +1122,36 @@ static void peer_handle(const struct sirena_lwm2m_rfc8323_message *message, int 
         } else if (token_length == 2U && token[0] == PEER_AFTER_PACKAGE_TOKEN_0 &&
                    token[1] == PEER_AFTER_PACKAGE_TOKEN_1) {
             peer.post_package_answered = true;
+        } else if (token_length == 2U && token[0] == 0x60U && token[1] == 0x61U) {
+            uint16_t i;
+            uint32_t value = 0U;
+            struct sirena_lwm2m_block_option decoded = {0};
+
+            for (i = 0U; i < message->option_count; ++i) {
+                if (message->options[i].number == SIRENA_LWM2M_COAP_OPTION_BLOCK1) {
+                    uint16_t j;
+
+                    for (j = 0U; j < message->options[i].length && j < 4U; ++j) {
+                        value = (value << 8) | message->options[i].value[j];
+                    }
+                    break;
+                }
+            }
+
+            (void)sirena_lwm2m_block_option_decode(value, &decoded);
+
+            peer_block_answers++;
+            peer_block_answer_number = decoded.number;
+            peer_block_answer_more = decoded.more;
+            peer_block_answer_size = sirena_lwm2m_block_option_size(decoded.size_exponent);
+            peer_block_last_answer_code = message->code;
+
+            if (message->code == PEER_CODE_CHANGED) {
+                peer_block_last_answered = true;
+                kind = PEER_KIND_PACKAGE_ANSWER;
+            } else {
+                kind = PEER_KIND_BLOCK_ANSWER;
+            }
         }
 #endif
         answer->token_length = token_length;
@@ -1080,6 +1221,11 @@ static void peer_handle(const struct sirena_lwm2m_rfc8323_message *message, int 
         (void)peer_send_large_payload_write(fd);
         (void)peer_send_read_after_refusal(fd);
 #if IS_ENABLED(CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL)
+        if (peer_send_blocks) {
+            peer_block_next = 0U;
+            (void)peer_send_block_frame(fd, 0U, true, peer_package, PEER_PACKAGE_BLOCK_SIZE);
+            peer_block_next = 1U;
+        }
         if (peer_send_package) {
             (void)peer_send_package_frame(fd);
         }
@@ -1103,6 +1249,15 @@ static void peer_handle(const struct sirena_lwm2m_rfc8323_message *message, int 
 #if IS_ENABLED(CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL)
     case PEER_KIND_PACKAGE_ANSWER:
         (void)peer_send_read_after_package(fd);
+        break;
+    case PEER_KIND_BLOCK_ANSWER:
+        if (peer_block_next <= 3U && !peer_block_last_answered) {
+            (void)peer_send_block_frame(fd, peer_block_next,
+                                       peer_block_next < 3U,
+                                       &peer_package[peer_block_next * PEER_PACKAGE_BLOCK_SIZE],
+                                       PEER_PACKAGE_BLOCK_SIZE);
+            peer_block_next++;
+        }
         break;
 #endif
     case PEER_KIND_DEREGISTRATION:
@@ -1261,6 +1416,14 @@ static void peer_before(void *fixture)
     memset(&peer, 0, sizeof(peer));
 #if IS_ENABLED(CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL)
     peer_send_package = false;
+    peer_send_blocks = false;
+    peer_block_next = 0U;
+    peer_block_answers = 0U;
+    peer_block_answer_number = 0U;
+    peer_block_answer_more = false;
+    peer_block_answer_size = 0U;
+    peer_block_last_answered = false;
+    peer_block_last_answer_code = 0U;
     peer_send_oversized_package = false;
     peer_send_partial_package = false;
     peer_close_after_partial = false;
@@ -1567,6 +1730,66 @@ ZTEST(sirena_lwm2m_coap_tcp_peer, test_ends_a_stalled_transfer_with_a_failure)
     rc = sirena_lwm2m_get(5U, 0U, SIRENA_LWM2M_FIRMWARE_UPDATE_STATE_RESOURCE, &state, &length);
     zassert_equal(rc, 0, "the state could not be read: %d", rc);
     zassert_equal(state, SIRENA_LWM2M_FIRMWARE_UPDATE_STATE_IDLE, "the state is not idle");
+}
+
+ZTEST(sirena_lwm2m_coap_tcp_peer, test_receives_a_package_in_blocks)
+{
+    size_t i;
+    int rc;
+
+    if (peer_start_rc != 0) {
+        ztest_test_skip();
+    }
+
+    firmware_callbacks_register();
+
+    for (i = 0U; i < sizeof(peer_package); ++i) {
+        peer_package[i] = (uint8_t)(i & 0xFFU);
+    }
+
+    firmware_begin_size = 0U;
+    firmware_chunk_total = 0U;
+    firmware_chunk_calls = 0U;
+    firmware_chunk_max = 0U;
+    firmware_complete_seen = false;
+    firmware_failed = false;
+    memset(firmware_bytes, 0, sizeof(firmware_bytes));
+
+    peer_block_answers = 0U;
+    peer_block_answer_number = 0U;
+    peer_block_answer_more = false;
+    peer_block_answer_size = 0U;
+    peer_block_last_answered = false;
+    peer_block_last_answer_code = 0U;
+    peer_send_blocks = true;
+
+    rc = sirena_lwm2m_transport_register();
+    zassert_equal(rc, 0, "register failed: %d", rc);
+
+    zassert_true(peer_wait_for(&peer_block_last_answered, PEER_TIMEOUT_MS),
+                 "the block transfer did not finish");
+    zassert_equal(peer_block_answers, 4U, "the peer did not see one answer per block");
+    zassert_equal(peer_block_last_answer_code, PEER_CODE_CHANGED,
+                  "the last block was not answered with 2.04 Changed");
+    zassert_equal(peer_block_answer_number, 3U, "last answer block number wrong");
+    zassert_false(peer_block_answer_more, "last answer carried more flag");
+    zassert_equal(peer_block_answer_size, PEER_PACKAGE_BLOCK_SIZE, "last answer block size wrong");
+
+    zassert_false(firmware_failed, "the transfer failed");
+    zassert_equal(firmware_begin_size, PEER_PACKAGE_SIZE, "the package size was not announced");
+    zassert_equal(firmware_chunk_total, PEER_PACKAGE_SIZE, "the application received fewer bytes");
+    zassert_true(firmware_complete_seen, "the transfer did not complete");
+    zassert_equal(memcmp(firmware_bytes, peer_package, PEER_PACKAGE_SIZE), 0,
+                  "the application received other bytes than the server wrote");
+    zassert_equal(firmware_chunk_calls, PEER_PACKAGE_SIZE / PEER_PACKAGE_BLOCK_SIZE,
+                  "the package did not arrive in one chunk per block");
+    zassert_equal(firmware_chunk_max, PEER_PACKAGE_BLOCK_SIZE,
+                  "a chunk was larger than the effective block size");
+
+    zassert_true(peer_wait_for(&peer.post_package_answered, PEER_TIMEOUT_MS),
+                 "the client stopped answering after the transfer");
+    zassert_false(peer.connection_closed, "the connection was closed after the transfer");
+    zassert_equal(peer.registration_count, 1U, "the client registered again after the transfer");
 }
 
 #endif
