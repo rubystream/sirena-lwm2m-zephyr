@@ -681,7 +681,10 @@ the single-frame path are one implementation.
   effective size is the configured value rounded down to a power of two, capped
   at half of the announced maximum of the binding and at the payload limit of
   the transport, so that a block always fits the buffers of the binding. Each
-  binding has its own knob and its own announced maximum.
+  binding has its own knob and its own announced maximum. The effective size
+  is the block size of the upload the client accepts and the largest block of
+  the answer the client cuts into blocks; a peer that asks for a smaller block
+  gets that size.
 - **The refusals.** A block that does not continue the transfer is refused
   with `4.00 Bad Request`; the state of the transfer returns to idle and the
   connection stays usable. A block larger than the effective limit is refused
@@ -696,6 +699,9 @@ the single-frame path are one implementation.
   with a failure: the application is told once through the fail callback of
   the Firmware Update object, the state returns to idle and the abandoned
   package cannot be installed later.
+
+The transfer state is one for the client: a transfer that runs over one
+binding is not concurrent with a transfer over another binding.
 
 ### What the platform has to do
 
@@ -1125,13 +1131,13 @@ the attempts are exhausted, the call reports the error of the last attempt.
 | `CONFIG_SIRENA_LWM2M_TRANSPORT_DTLS` | Enables the CoAP/DTLS binding. It depends on `CONFIG_COAP`, `CONFIG_COAP_CLIENT`, `CONFIG_NET_SOCKETS`, `CONFIG_MBEDTLS` and `CONFIG_NET_SOCKETS_SOCKOPT_TLS` and selects the mbed TLS PSK key exchange, the DTLS protocol and the CCM and SHA-256 algorithms. | `y` |
 | `CONFIG_SIRENA_LWM2M_TRANSPORT_COAP_TCP` | Enables the CoAP/TCP binding of RFC 8323. It depends on `CONFIG_NET_SOCKETS` and `CONFIG_NET_TCP`. | `n` |
 | `CONFIG_SIRENA_LWM2M_COAP_TCP_MAX_MESSAGE_SIZE` | Maximum size of a CoAP message the TCP binding accepts and the value it announces in its capability message. It is a policy number: the binding keeps a header-and-options buffer and one chunk buffer, so raising it does not raise the memory the binding holds. | 512 |
-| `CONFIG_SIRENA_LWM2M_COAP_TCP_BLOCK_SIZE` | Block size of the RFC 7959 transfer over the TCP binding, of the upload and of the answer the client cuts into blocks, and chunk size of the single-frame path. The effective size is the configured value rounded down to a power of two and capped at half of `CONFIG_SIRENA_LWM2M_COAP_TCP_MAX_MESSAGE_SIZE` and at the payload limit of the transport. | 256 |
+| `CONFIG_SIRENA_LWM2M_COAP_TCP_BLOCK_SIZE` | Block size of the RFC 7959 transfer over the TCP binding, of the upload and the largest block of the answer the client cuts into blocks, and chunk size of the single-frame path. The effective size is the configured value rounded down to a power of two and capped at half of `CONFIG_SIRENA_LWM2M_COAP_TCP_MAX_MESSAGE_SIZE` and at the payload limit of the transport. | 256 |
 | `CONFIG_SIRENA_LWM2M_COAP_TCP_RESPONSE_TIMEOUT_MS` | Time the TCP binding waits for a server response. | 10000 |
 | `CONFIG_SIRENA_LWM2M_COAP_TCP_PATH_MAX` | Length of the request path the TCP binding builds. | 128 |
 | `CONFIG_SIRENA_LWM2M_COAP_TCP_OPTION_VALUE_MAX` | Length of a Uri-Path segment and of a Uri-Query parameter of the TCP binding. | 64 |
 | `CONFIG_SIRENA_LWM2M_TRANSPORT_COAP_TLS` | Enables the CoAP/TLS binding of RFC 8323 over TLS. It depends on `CONFIG_NET_SOCKETS`, `CONFIG_NET_TCP`, `CONFIG_MBEDTLS` and `CONFIG_NET_SOCKETS_SOCKOPT_TLS`. | `n` |
 | `CONFIG_SIRENA_LWM2M_COAP_TLS_MAX_MESSAGE_SIZE` | Maximum size of a CoAP message the TLS binding accepts and the value it announces in its capability message. | 512 |
-| `CONFIG_SIRENA_LWM2M_COAP_TLS_BLOCK_SIZE` | Block size of the RFC 7959 transfer over the TLS binding, of the upload and of the answer the client cuts into blocks, and chunk size of the single-frame path. The effective size is the configured value rounded down to a power of two and capped at half of `CONFIG_SIRENA_LWM2M_COAP_TLS_MAX_MESSAGE_SIZE` and at the payload limit of the transport. | 256 |
+| `CONFIG_SIRENA_LWM2M_COAP_TLS_BLOCK_SIZE` | Block size of the RFC 7959 transfer over the TLS binding, of the upload and the largest block of the answer the client cuts into blocks, and chunk size of the single-frame path. The effective size is the configured value rounded down to a power of two and capped at half of `CONFIG_SIRENA_LWM2M_COAP_TLS_MAX_MESSAGE_SIZE` and at the payload limit of the transport. | 256 |
 | `CONFIG_SIRENA_LWM2M_COAP_TLS_RESPONSE_TIMEOUT_MS` | Time the TLS binding waits for a server response. | 10000 |
 | `CONFIG_SIRENA_LWM2M_COAP_TLS_PATH_MAX` | Length of the request path the TLS binding builds. | 128 |
 | `CONFIG_SIRENA_LWM2M_COAP_TLS_OPTION_VALUE_MAX` | Length of a Uri-Path segment and of a Uri-Query parameter of the TLS binding. | 64 |

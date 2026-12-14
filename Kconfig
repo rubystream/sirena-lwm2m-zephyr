@@ -397,7 +397,7 @@ config SIRENA_LWM2M_COAP_TCP_MAX_MESSAGE_SIZE
 	  sync.
 
 config SIRENA_LWM2M_COAP_TCP_BLOCK_SIZE
-	int "CoAP block size in bytes for firmware package reception over CoAP/TCP"
+	int "CoAP block size in bytes of the RFC 7959 transfer over CoAP/TCP"
 	default 256
 	range 16 1024
 	depends on SIRENA_LWM2M_TRANSPORT_COAP_TCP
@@ -415,8 +415,8 @@ config SIRENA_LWM2M_COAP_TCP_BLOCK_SIZE
 	  the client promises is a block it can receive.
 
 	  The effective size is the block size of the RFC 7959 transfer,
-	  of the upload and of the answer that the client cuts into
-	  blocks. The binding holds two buffers of this size, so the
+	  of the upload and the largest block of the answer that the
+	  client cuts into blocks. The binding holds two buffers of this size, so the
 	  limit of 1024 bytes bounds the memory a transfer costs.
 
 config SIRENA_LWM2M_COAP_TCP_RESPONSE_TIMEOUT_MS
@@ -501,8 +501,8 @@ config SIRENA_LWM2M_COAP_TLS_BLOCK_SIZE
 	  the client promises is a block it can receive.
 
 	  The effective size is the block size of the RFC 7959 transfer,
-	  of the upload and of the answer that the client cuts into
-	  blocks. The binding holds two buffers of this size, so the
+	  of the upload and the largest block of the answer that the
+	  client cuts into blocks. The binding holds two buffers of this size, so the
 	  limit of 1024 bytes bounds the memory a transfer costs.
 
 config SIRENA_LWM2M_COAP_TLS_RESPONSE_TIMEOUT_MS

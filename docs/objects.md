@@ -618,10 +618,14 @@ abandoned package cannot be installed later.
 A peer that writes the package in blocks over a TCP transport gets one chunk
 per block: the block is acknowledged with `2.31 Continue` and the Block1
 option echoed back, and the last block is answered with `2.04 Changed`. A
+block-wise write is accepted only on the package resource `/5/0/0`; a write
+with a block to another resource is refused with `4.05 Method Not Allowed`. A
 block that does not continue the transfer is refused with `4.00 Bad Request`
-and a block larger than the effective limit with `4.13 Request Entity Too
-Large`; in both cases the state of the transfer returns to idle and the
-connection stays usable. A read that asks for the answer in blocks with a
+and the state of the transfer returns to idle. A block larger than the
+effective limit is refused with `4.13 Request Entity Too Large` and the
+answer carries the size the client accepts, so that the peer can retry that
+block; the transfer stays alive until the peer completes it or the
+connection is lost. A read that asks for the answer in blocks with a
 Block2 option is answered with the block that was asked for and with the
 Block2 option of that block; the peer reassembles the answer from the blocks.
 

@@ -566,18 +566,15 @@ int sirena_lwm2m_endpoint_execute(const struct sirena_lwm2m_endpoint_request *re
 
             if (size_limit != 0U) {
                 if (sirena_lwm2m_block_option_accept_size(request->block.size, size_limit) != 0) {
-                    endpoint_block_transfer_abort();
                     response->code = COAP_RESPONSE_CODE_REQUEST_TOO_LARGE;
                     return 0;
                 }
                 if (request->payload_length > size_limit) {
-                    endpoint_block_transfer_abort();
                     response->code = COAP_RESPONSE_CODE_REQUEST_TOO_LARGE;
                     return 0;
                 }
             }
             if (request->block.size != 0U && request->payload_length > request->block.size) {
-                endpoint_block_transfer_abort();
                 response->code = COAP_RESPONSE_CODE_REQUEST_TOO_LARGE;
                 return 0;
             }
@@ -672,9 +669,6 @@ int sirena_lwm2m_endpoint_execute(const struct sirena_lwm2m_endpoint_request *re
         response->block.number = request->block.number;
         response->block.size = request->block.size;
         response->block.more = request->block.more;
-        return 0;
-#else
-        response->code = COAP_RESPONSE_CODE_REQUEST_TOO_LARGE;
         return 0;
 #endif
         }
