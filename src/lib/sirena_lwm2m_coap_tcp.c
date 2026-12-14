@@ -1099,15 +1099,17 @@ static void coap_tcp_handle_request(struct sirena_lwm2m_rfc8323_message *message
     if (blockwise) {
         uint32_t raw = coap_tcp_uint32_option(message, SIRENA_LWM2M_COAP_OPTION_BLOCK1);
         struct sirena_lwm2m_block_option option = {0};
-        uint8_t size_exponent = 0U;
+        if (sirena_lwm2m_block_option_decode(raw, &option) != 0) {
+            (void)coap_tcp_send_code(fd, COAP_RESPONSE_CODE_BAD_REQUEST, message->token,
+                                     message->token_length);
+            coap_tcp_release_frame(message->header_length + buffered);
+            return;
+        }
 
-        (void)sirena_lwm2m_block_option_decode(raw, &option);
         request.block.present = true;
         request.block.number = option.number;
         request.block.more = option.more;
         request.block.size = sirena_lwm2m_block_option_size(option.size_exponent);
-        (void)sirena_lwm2m_block_option_exponent(request.block.size, &size_exponent);
-        request.block.size = sirena_lwm2m_block_option_size(size_exponent);
         request.block_size_limit = coap_tcp_effective_block_size();
 #if IS_ENABLED(CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL)
         request.block_total_limit = CONFIG_SIRENA_LWM2M_FIRMWARE_PACKAGE_SIZE_MAX;
