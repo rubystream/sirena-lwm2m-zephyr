@@ -367,6 +367,85 @@ static void endpoint_chunked_components(const struct sirena_lwm2m_endpoint_reque
     *context = ctx;
 }
 
+static bool endpoint_block_size_valid(size_t size)
+{
+    if (size < 16U || size > 1024U) {
+        return false;
+    }
+    return (size & (size - 1U)) == 0U;
+}
+
+static size_t endpoint_block_size_announced(size_t size)
+{
+    size_t announced = 16U;
+
+    if (endpoint_block_size_valid(size)) {
+        return size;
+    }
+    if (size == 0U) {
+        return 16U;
+    }
+    while (announced < size && announced < 1024U) {
+        announced *= 2U;
+    }
+    if (announced < size) {
+        announced = 1024U;
+    }
+    if (announced < 16U) {
+        announced = 16U;
+    }
+    return announced;
+}
+
+static void endpoint_block2_apply(const struct sirena_lwm2m_endpoint_request *request,
+                                  struct sirena_lwm2m_endpoint_response *response,
+                                  size_t answer_length)
+{
+    size_t peer_size = request->block.size;
+    size_t limit = request->block_size_limit;
+    size_t served_size;
+    uint64_t offset;
+    size_t block_length;
+    size_t announced_size;
+
+    if (peer_size != 0U) {
+        served_size = peer_size;
+    } else if (limit != 0U) {
+        served_size = limit;
+    } else {
+        served_size = answer_length;
+    }
+
+    if (served_size == 0U) {
+        served_size = answer_length == 0U ? 16U : answer_length;
+    }
+
+    offset = (uint64_t)request->block.number * (uint64_t)served_size;
+    if (offset > answer_length) {
+        response->code = COAP_RESPONSE_CODE_BAD_REQUEST;
+        response->payload_length = 0U;
+        response->block.present = false;
+        return;
+    }
+
+    block_length = answer_length - (size_t)offset;
+    if (block_length > served_size) {
+        block_length = served_size;
+    }
+
+    announced_size = endpoint_block_size_announced(served_size);
+    if (announced_size > 1024U) {
+        announced_size = 1024U;
+    }
+
+    response->payload = response_payload + (size_t)offset;
+    response->payload_length = block_length;
+    response->block.present = true;
+    response->block.number = request->block.number;
+    response->block.size = announced_size;
+    response->block.more = (size_t)offset + block_length < answer_length;
+}
+
 int sirena_lwm2m_endpoint_execute(const struct sirena_lwm2m_endpoint_request *request,
                                    struct sirena_lwm2m_endpoint_response *response)
 {
@@ -607,7 +686,6 @@ int sirena_lwm2m_endpoint_execute(const struct sirena_lwm2m_endpoint_request *re
         response->code = COAP_RESPONSE_CODE_REQUEST_TOO_LARGE;
         return 0;
 #endif
-            return 0;
         }
 
         if (request->code != COAP_METHOD_GET && request->code != COAP_METHOD_FETCH) {
@@ -615,22 +693,16 @@ int sirena_lwm2m_endpoint_execute(const struct sirena_lwm2m_endpoint_request *re
             return 0;
         }
 
-        if (request->code == COAP_METHOD_FETCH && !request->composite_supported) {
-            response->code = COAP_RESPONSE_CODE_NOT_ALLOWED;
-            return 0;
-        }
-
         {
             size_t peer_size = request->block.size;
             size_t limit = request->block_size_limit;
-            uint8_t szx;
 
             if (peer_size != 0U) {
-                if (sirena_lwm2m_block_option_exponent(peer_size, &szx) != 0) {
+                if (!endpoint_block_size_valid(peer_size)) {
                     response->code = COAP_RESPONSE_CODE_BAD_REQUEST;
                     return 0;
                 }
-                if (limit != 0U && sirena_lwm2m_block_option_accept_size(peer_size, limit) != 0) {
+                if (limit != 0U && peer_size > limit) {
                     response->code = COAP_RESPONSE_CODE_REQUEST_TOO_LARGE;
                     return 0;
                 }
@@ -785,37 +857,10 @@ int sirena_lwm2m_endpoint_execute(const struct sirena_lwm2m_endpoint_request *re
     response->payload_length = protocol_response.payload_length;
 
     if (outbound_block && code == COAP_RESPONSE_CODE_CONTENT) {
-        size_t answer_length = protocol_response.payload_length;
-        size_t peer_size = request->block.size;
-        size_t used_size;
-        uint64_t offset;
-        size_t block_length;
-
-        if (peer_size == 0U) {
-            used_size = 0U;
-            offset = 0U;
-            block_length = answer_length;
-        } else {
-            used_size = peer_size;
-            offset = (uint64_t)request->block.number * (uint64_t)used_size;
-            if (offset > answer_length) {
-                response->code = COAP_RESPONSE_CODE_BAD_REQUEST;
-                response->payload_length = 0U;
-                response->block.present = false;
-                return 0;
-            }
-            block_length = answer_length - (size_t)offset;
-            if (block_length > used_size) {
-                block_length = used_size;
-            }
+        endpoint_block2_apply(request, response, protocol_response.payload_length);
+        if (response->code == COAP_RESPONSE_CODE_BAD_REQUEST) {
+            return 0;
         }
-
-        response->payload = response_payload + (size_t)offset;
-        response->payload_length = block_length;
-        response->block.present = true;
-        response->block.number = request->block.number;
-        response->block.size = peer_size == 0U ? 0U : used_size;
-        response->block.more = (size_t)offset + block_length < answer_length;
     }
 
     return 0;
