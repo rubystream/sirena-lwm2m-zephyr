@@ -473,6 +473,7 @@ static void coap_tcp_connection_lost(void)
 #if IS_ENABLED(CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL)
     (void)sirena_lwm2m_firmware_update_abort_transfer();
 #endif
+    sirena_lwm2m_endpoint_blocks_reset();
     if (registered_locally) {
         want_registration = true;
         registered_locally = false;
@@ -1083,6 +1084,7 @@ static void coap_tcp_handle_request(struct sirena_lwm2m_rfc8323_message *message
         request.payload_block_buffer = NULL;
     }
     if (blockwise) {
+        size_t block_size = coap_tcp_effective_block_size();
         uint32_t block1_raw =
             coap_tcp_uint_option(message, SIRENA_LWM2M_COAP_OPTION_BLOCK1, 4U);
         struct sirena_lwm2m_block_option option = {0};
@@ -1099,7 +1101,7 @@ static void coap_tcp_handle_request(struct sirena_lwm2m_rfc8323_message *message
         request.block.number = option.number;
         request.block.more = option.more;
         request.block.size = sirena_lwm2m_block_option_size(option.size_exponent);
-        request.block_size_limit = coap_tcp_effective_block_size();
+        request.block_size_limit = block_size;
 #if IS_ENABLED(CONFIG_SIRENA_LWM2M_OBJECT_FIRMWARE_UPDATE_OPTIONAL)
         request.block_total_limit = CONFIG_SIRENA_LWM2M_FIRMWARE_PACKAGE_SIZE_MAX;
 #else
@@ -1107,7 +1109,7 @@ static void coap_tcp_handle_request(struct sirena_lwm2m_rfc8323_message *message
 #endif
         request.block_total_length =
             coap_tcp_uint_option(message, SIRENA_LWM2M_COAP_OPTION_SIZE1, 4U);
-        request.payload_block_size = coap_tcp_effective_block_size();
+        request.payload_block_size = block_size;
         request.payload_block_buffer = block_delivery_buffer;
     }
 
