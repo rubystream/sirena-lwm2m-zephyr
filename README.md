@@ -168,6 +168,9 @@ verifies LwM2M `1.2`. See [the conformance guide](docs/conformance.md).
 
 ## Reference
 
+See [Capabilities and Features](docs/capabilities.md) for the complete feature
+and capability review.
+
 The transport bindings are the CoAP/UDP binding, the CoAP/DTLS binding, the
 MQTT binding, the CoAP/TCP binding of RFC 8323 and the CoAP/TLS binding. The
 CoAP/TCP and the CoAP/TLS bindings are off by default: they are enabled with
