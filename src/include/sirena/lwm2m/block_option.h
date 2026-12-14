@@ -18,6 +18,8 @@ struct sirena_lwm2m_block_option {
 
 int sirena_lwm2m_block_option_encode(const struct sirena_lwm2m_block_option *option,
                                     uint32_t *value);
+int sirena_lwm2m_block_option_encode_bytes(const struct sirena_lwm2m_block_option *option,
+                                           uint8_t *buffer, size_t capacity, size_t *length);
 int sirena_lwm2m_block_option_decode(uint32_t value,
                                     struct sirena_lwm2m_block_option *option);
 

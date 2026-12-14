@@ -18,6 +18,42 @@ int sirena_lwm2m_block_option_encode(const struct sirena_lwm2m_block_option *opt
     return 0;
 }
 
+int sirena_lwm2m_block_option_encode_bytes(const struct sirena_lwm2m_block_option *option,
+                                           uint8_t *buffer, size_t capacity, size_t *length)
+{
+    uint8_t bytes[4];
+    uint32_t value = 0U;
+    size_t count = 0U;
+    size_t i;
+    int rc;
+
+    if (buffer == NULL || length == NULL) {
+        return -EINVAL;
+    }
+
+    rc = sirena_lwm2m_block_option_encode(option, &value);
+    if (rc != 0) {
+        return rc;
+    }
+
+    do {
+        bytes[count++] = (uint8_t)(value & 0xFFU);
+        value >>= 8U;
+    } while (value != 0U);
+
+    if (count > capacity) {
+        return -ENOSPC;
+    }
+
+    for (i = 0U; i < count; ++i) {
+        buffer[i] = bytes[count - 1U - i];
+    }
+
+    *length = count;
+
+    return 0;
+}
+
 int sirena_lwm2m_block_option_decode(uint32_t value, struct sirena_lwm2m_block_option *option)
 {
     uint8_t szx;
