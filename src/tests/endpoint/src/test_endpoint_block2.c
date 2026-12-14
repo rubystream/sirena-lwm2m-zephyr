@@ -3,10 +3,11 @@
 #include <sirena_lwm2m_endpoint.h>
 #include <zephyr/net/coap.h>
 #include <string.h>
+#include <errno.h>
 
 #define ANSWER_LEN 120U
 
-static uint8_t baseline[512];
+static uint8_t baseline[CONFIG_SIRENA_LWM2M_PROTOCOL_PAYLOAD_MAX];
 static size_t baseline_len;
 
 static uint8_t answer[ANSWER_LEN];
@@ -112,7 +113,7 @@ ZTEST(endpoint_block2, test_continuation)
     struct sirena_lwm2m_endpoint_response responses[4];
     size_t total = 0U;
     size_t i;
-    uint8_t received[512];
+    uint8_t received[CONFIG_SIRENA_LWM2M_PROTOCOL_PAYLOAD_MAX];
 
     for (i = 0U; i < 4U; ++i) {
         struct sirena_lwm2m_endpoint_request request = {0};
@@ -227,6 +228,76 @@ ZTEST(endpoint_block2, test_invalid_size)
 
     zassert_equal(sirena_lwm2m_endpoint_execute(&request, &response), 0);
     zassert_equal(response.code, COAP_RESPONSE_CODE_BAD_REQUEST);
+}
+
+
+
+ZTEST(endpoint_block2, test_no_size)
+{
+    struct sirena_lwm2m_endpoint_request request = {0};
+    struct sirena_lwm2m_endpoint_response response = {0};
+
+    request_base(&request);
+    request.block.present = true;
+    request.block.number = 0U;
+    request.block.more = true;
+    request.block.size = 0U;
+    request.block_size_limit = 64U;
+
+    zassert_equal(sirena_lwm2m_endpoint_execute(&request, &response), 0);
+    zassert_equal(response.code, COAP_RESPONSE_CODE_CONTENT);
+    zassert_true(response.block.present);
+    zassert_equal(response.block.size, 64U);
+    zassert_equal(response.payload_length, 64U);
+}
+
+ZTEST(endpoint_block2, test_size_too_small)
+{
+    struct sirena_lwm2m_endpoint_request request = {0};
+    struct sirena_lwm2m_endpoint_response response = {0};
+
+    request_base(&request);
+    request.block.present = true;
+    request.block.number = 0U;
+    request.block.more = true;
+    request.block.size = 8U;
+    request.block_size_limit = 64U;
+
+    zassert_equal(sirena_lwm2m_endpoint_execute(&request, &response), 0);
+    zassert_equal(response.code, COAP_RESPONSE_CODE_BAD_REQUEST);
+}
+
+ZTEST(endpoint_block2, test_size_too_large)
+{
+    struct sirena_lwm2m_endpoint_request request = {0};
+    struct sirena_lwm2m_endpoint_response response = {0};
+
+    request_base(&request);
+    request.block.present = true;
+    request.block.number = 0U;
+    request.block.more = true;
+    request.block.size = 2048U;
+    request.block_size_limit = 64U;
+
+    zassert_equal(sirena_lwm2m_endpoint_execute(&request, &response), 0);
+    zassert_equal(response.code, COAP_RESPONSE_CODE_BAD_REQUEST);
+}
+
+ZTEST(endpoint_block2, test_post_with_block)
+{
+    struct sirena_lwm2m_endpoint_request request = {0};
+    struct sirena_lwm2m_endpoint_response response = {0};
+
+    request_base(&request);
+    request.code = COAP_METHOD_POST;
+    request.block.present = true;
+    request.block.number = 0U;
+    request.block.more = true;
+    request.block.size = 32U;
+    request.block_size_limit = 64U;
+
+    zassert_equal(sirena_lwm2m_endpoint_execute(&request, &response), 0);
+    zassert_equal(response.code, COAP_RESPONSE_CODE_NOT_ALLOWED);
 }
 
 ZTEST_SUITE(endpoint_block2, NULL, NULL, setup, NULL, NULL);

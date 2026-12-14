@@ -369,32 +369,11 @@ static void endpoint_chunked_components(const struct sirena_lwm2m_endpoint_reque
 
 static bool endpoint_block_size_valid(size_t size)
 {
-    if (size < 16U || size > 1024U) {
+    if (size < SIRENA_LWM2M_BLOCK_OPTION_SIZE_MIN ||
+        size > sirena_lwm2m_block_option_size(SIRENA_LWM2M_BLOCK_OPTION_SZX_MAX)) {
         return false;
     }
     return (size & (size - 1U)) == 0U;
-}
-
-static size_t endpoint_block_size_announced(size_t size)
-{
-    size_t announced = 16U;
-
-    if (endpoint_block_size_valid(size)) {
-        return size;
-    }
-    if (size == 0U) {
-        return 16U;
-    }
-    while (announced < size && announced < 1024U) {
-        announced *= 2U;
-    }
-    if (announced < size) {
-        announced = 1024U;
-    }
-    if (announced < 16U) {
-        announced = 16U;
-    }
-    return announced;
 }
 
 static void endpoint_block2_apply(const struct sirena_lwm2m_endpoint_request *request,
@@ -406,24 +385,39 @@ static void endpoint_block2_apply(const struct sirena_lwm2m_endpoint_request *re
     size_t served_size;
     uint64_t offset;
     size_t block_length;
-    size_t announced_size;
+    size_t maximum = sirena_lwm2m_block_option_size(SIRENA_LWM2M_BLOCK_OPTION_SZX_MAX);
+    size_t minimum = SIRENA_LWM2M_BLOCK_OPTION_SIZE_MIN;
 
     if (peer_size != 0U) {
         served_size = peer_size;
     } else if (limit != 0U) {
-        served_size = limit;
+        served_size = sirena_lwm2m_block_effective_size(limit, 0U);
     } else {
-        served_size = answer_length;
+        served_size = minimum;
+        while (served_size < answer_length && served_size < maximum) {
+            served_size *= 2U;
+        }
+        if (served_size < answer_length) {
+            served_size = maximum;
+        }
     }
 
+    if (served_size < minimum) {
+        served_size = minimum;
+    }
+    if (served_size > maximum) {
+        served_size = maximum;
+    }
     if (served_size == 0U) {
-        served_size = answer_length == 0U ? 16U : answer_length;
+        served_size = minimum;
     }
 
     offset = (uint64_t)request->block.number * (uint64_t)served_size;
     if (offset > answer_length) {
         response->code = COAP_RESPONSE_CODE_BAD_REQUEST;
+        response->payload = NULL;
         response->payload_length = 0U;
+        response->content_format_present = false;
         response->block.present = false;
         return;
     }
@@ -433,16 +427,11 @@ static void endpoint_block2_apply(const struct sirena_lwm2m_endpoint_request *re
         block_length = served_size;
     }
 
-    announced_size = endpoint_block_size_announced(served_size);
-    if (announced_size > 1024U) {
-        announced_size = 1024U;
-    }
-
     response->payload = response_payload + (size_t)offset;
     response->payload_length = block_length;
     response->block.present = true;
     response->block.number = request->block.number;
-    response->block.size = announced_size;
+    response->block.size = served_size;
     response->block.more = (size_t)offset + block_length < answer_length;
 }
 
@@ -700,9 +689,13 @@ int sirena_lwm2m_endpoint_execute(const struct sirena_lwm2m_endpoint_request *re
             if (peer_size != 0U) {
                 if (!endpoint_block_size_valid(peer_size)) {
                     response->code = COAP_RESPONSE_CODE_BAD_REQUEST;
+                    response->payload = NULL;
+                    response->payload_length = 0U;
+                    response->content_format_present = false;
                     return 0;
                 }
-                if (limit != 0U && peer_size > limit) {
+                if (limit != 0U &&
+                    sirena_lwm2m_block_option_accept_size(peer_size, limit) != 0) {
                     response->code = COAP_RESPONSE_CODE_REQUEST_TOO_LARGE;
                     return 0;
                 }
