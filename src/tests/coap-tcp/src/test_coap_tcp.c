@@ -1189,7 +1189,8 @@ static void peer_handle(const struct sirena_lwm2m_rfc8323_message *message, int 
             (void)sirena_lwm2m_block_option_decode(value, &decoded);
 
             if (peer_blocks.answers < PEER_BLOCK_MAX) {
-                struct peer_block_answer *record = &peer_blocks.answer[peer_blocks.answers];
+                volatile struct peer_block_answer *record =
+                    &peer_blocks.answer[peer_blocks.answers];
 
                 record->number = found ? decoded.number : 0U;
                 record->more = found && decoded.more;
@@ -1316,7 +1317,13 @@ static void peer_handle(const struct sirena_lwm2m_rfc8323_message *message, int 
         break;
     case PEER_KIND_BLOCK_RETRY:
         if (peer_blocks.retry_on_refusal && peer_blocks.answers > 0U) {
-            size_t accepted = peer_blocks.answer[peer_blocks.answers - 1U].size;
+            size_t index = peer_blocks.answers - 1U;
+            size_t accepted;
+
+            if (index >= PEER_BLOCK_MAX) {
+                index = PEER_BLOCK_MAX - 1U;
+            }
+            accepted = peer_blocks.answer[index].size;
 
             if (accepted != 0U) {
                 peer_blocks.announced_size = accepted;
